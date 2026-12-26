@@ -62,6 +62,15 @@ window.addEventListener('message', (event: MessageEvent) => {
 
 	try {
 		const output = fn(data.response);
+		// Sem valor não há resposta a entregar: um `return` esquecido zeraria o corpo.
+		if (output === undefined) {
+			reply({
+				id: data.id,
+				ok: false,
+				error: 'O script não retornou nenhum valor — termine com `return response;`',
+			});
+			return;
+		}
 		// Garante que o resultado é serializável via structured clone.
 		reply({ id: data.id, ok: true, output });
 	} catch (err) {

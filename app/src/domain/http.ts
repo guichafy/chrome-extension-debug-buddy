@@ -161,6 +161,11 @@ function charsetFromContentType(contentType: string | undefined): string | undef
 	return raw?.replace(/"/g, '').trim().toLowerCase();
 }
 
+/** `JSON.parse` que aceita o BOM inicial, comum em respostas de servidores .NET. */
+export function parseJsonBody(body: string): unknown {
+	return JSON.parse(body.startsWith('\uFEFF') ? body.slice(1) : body);
+}
+
 // Decodifica os bytes do corpo como o navegador faria: BOM > charset declarado >
 // UTF-8. Bytes que não formam texto válido nesse charset são preservados como
 // string binária — nunca trocados por U+FFFD, que esconderia o conteúdo real.

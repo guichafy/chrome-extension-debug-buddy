@@ -1,6 +1,7 @@
 import type { InterceptedResponse } from '../types/intercepted';
 import type { Action, HeaderOps, Rule, TransformOperation } from '../types/rules';
 import { isTerminalAction } from '../types/rules';
+import { parseJsonBody } from './http';
 import { applyOperations } from './jsonPatcher';
 import type { MatchedRule } from './ruleMatching';
 
@@ -105,7 +106,7 @@ export function applyBodyOperations(
 	}
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(body);
+		parsed = parseJsonBody(body);
 	} catch (error) {
 		return {
 			ok: false,

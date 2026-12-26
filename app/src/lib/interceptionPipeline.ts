@@ -17,6 +17,7 @@ import {
 	getHttpStatusPhrase,
 	type HeaderEntry,
 	headersRecordToArray,
+	parseJsonBody,
 	toCdpResponsePhrase,
 	validateMockBody,
 } from '@/domain/http';
@@ -268,32 +269,54 @@ export function applyResponseModify(
 	};
 }
 
-// Transform declarativo ou avançado sobre o corpo recebido do servidor. Falha
+// Transform: primeiro status, headers e `replaceBody`; depois as operações ou o
+// script, que atuam sobre o corpo já substituído. Só estes dois últimos exigem
+// corpo JSON — uma regra que mexe apenas em headers vale para HTML e 204. Falha
 // (corpo ausente, JSON inválido, script com erro) lança: devolver a resposta
 // intacta esconderia que a regra não funcionou.
 export async function applyTransform(
 	action: TransformAction,
-	snapshot: ResponseSnapshot,
+	received: ResponseSnapshot,
 	ctx: ExecutionContext,
 ): Promise<ResponseSnapshot> {
+	const snapshot = applyResponseModify(
+		{
+			type: 'responseModify',
+			enabled: true,
+			status: action.status,
+			addHeaders: action.addHeaders,
+			removeHeaders: action.removeHeaders,
+			body: action.replaceBody,
+		},
+		received,
+	);
+	const isAdvanced = action.mode === 'advanced';
+	if (!isAdvanced && (action.operations ?? []).length === 0) return snapshot;
+
 	if (snapshot.body === undefined) {
 		throw new Error('corpo da resposta não disponível');
 	}
 
-	if (action.mode === 'advanced') {
+	if (isAdvanced) {
 		const script = action.advancedScript ?? '';
 		if (script.trim().length === 0) {
 			throw new Error('script avançado vazio — escreva o corpo da função antes de salvar.');
 		}
 		let parsed: unknown;
 		try {
-			parsed = JSON.parse(snapshot.body);
+			parsed = parseJsonBody(snapshot.body);
 		} catch (error) {
 			throw new Error(`body não é JSON válido: ${(error as Error).message}`);
 		}
 		const result = await ctx.runAdvancedTransform(script, parsed);
 		if (!result.ok) throw new Error(result.error);
-		return { ...snapshot, body: JSON.stringify(result.output), bodyEncoding: 'text' };
+		// `undefined` some na mensagem entre offscreen e service worker, e
+		// `JSON.stringify` o devolve como está: a página receberia um corpo vazio.
+		const body: string | undefined = JSON.stringify(result.output);
+		if (body === undefined) {
+			throw new Error('o script não retornou nenhum valor — termine com `return response;`');
+		}
+		return { ...snapshot, body, bodyEncoding: 'text' };
 	}
 
 	const result = applyTransformToBody(action, snapshot.body);

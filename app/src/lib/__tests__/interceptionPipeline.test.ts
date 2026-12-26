@@ -10,6 +10,7 @@ import type {
 	ResponseModifyAction,
 	Rule,
 	RuleStage,
+	TransformAction,
 } from '@/types/rules';
 import {
 	applyRequestBlock,
@@ -20,6 +21,7 @@ import {
 	applyResponseBreakpoint,
 	applyResponseMock,
 	applyResponseModify,
+	applyTransform,
 	executeChain,
 	type ExecutionContext,
 	type PendingInterception,
@@ -847,5 +849,32 @@ describe('executeChain — multi-regra (chain composta)', () => {
 			expect.objectContaining({ requestId: 'fetch-multi' }),
 		);
 		expect(result.appliedTypes).toEqual(['latency', 'requestModify']);
+	});
+});
+
+describe('applyTransform avançado', () => {
+	const advanced: TransformAction = {
+		type: 'transform',
+		enabled: true,
+		mode: 'advanced',
+		advancedScript: 'response.a = 1;',
+		addHeaders: { 'X-Debug': '1' },
+	};
+
+	test('saída ausente (script sem return) é erro, não corpo vazio', async () => {
+		const ctx = makeCtx();
+		// `output: undefined` é removido na mensagem entre offscreen e worker.
+		ctx.runAdvancedTransform = vi.fn().mockResolvedValue({ ok: true });
+		await expect(
+			applyTransform(advanced, makeResponseSnapshot({ body: '{"a":0}' }), ctx),
+		).rejects.toThrow(/não retornou nenhum valor/);
+	});
+
+	test('combina o corpo do script com as mudanças de header', async () => {
+		const ctx = makeCtx();
+		ctx.runAdvancedTransform = vi.fn().mockResolvedValue({ ok: true, output: null });
+		const result = await applyTransform(advanced, makeResponseSnapshot({ body: '{"a":0}' }), ctx);
+		expect(result.body).toBe('null');
+		expect(result.headers).toMatchObject({ 'X-Debug': '1' });
 	});
 });

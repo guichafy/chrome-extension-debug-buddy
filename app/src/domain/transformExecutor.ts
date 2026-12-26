@@ -8,6 +8,7 @@
 // contexto sandbox (offscreen document no service worker). O background
 // roteia para o runner correto antes de cair neste helper.
 
+import { parseJsonBody } from './http';
 import { applyOperations } from './jsonPatcher';
 import type { TransformAction } from '@/types/rules';
 
@@ -25,6 +26,12 @@ export function applyTransformToBody(
 		};
 	}
 
+	// Sem operações não há o que ler do corpo: HTML e corpo vazio passam intactos.
+	const ops = action.operations ?? [];
+	if (ops.length === 0) {
+		return { ok: true, body };
+	}
+
 	if (body.length === 0) {
 		return {
 			ok: false,
@@ -34,17 +41,12 @@ export function applyTransformToBody(
 
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(body);
+		parsed = parseJsonBody(body);
 	} catch (err) {
 		return {
 			ok: false,
 			error: `Body não é JSON válido: ${(err as Error).message}`,
 		};
-	}
-
-	const ops = action.operations ?? [];
-	if (ops.length === 0) {
-		return { ok: true, body };
 	}
 
 	const result = applyOperations(parsed, ops);
