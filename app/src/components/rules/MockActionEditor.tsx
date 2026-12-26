@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { LucideIcon } from '@/components/ui/lucide-icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { formatJson } from '@/domain/jsonFormat';
 import { cn } from '@/lib/utils';
 import type { MockAction, RuleStage } from '@/types/rules';
 
@@ -149,8 +150,7 @@ export const MockActionEditor: React.FC<MockActionEditorProps> = ({ action, onCh
 			return;
 		}
 		try {
-			const parsed = JSON.parse(current);
-			const formatted = JSON.stringify(parsed, null, 2);
+			const formatted = formatJson(current);
 			setFormatError(null);
 			onChange({ ...action, body: formatted });
 		} catch (e) {

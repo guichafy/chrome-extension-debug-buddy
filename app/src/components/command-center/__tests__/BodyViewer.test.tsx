@@ -105,6 +105,14 @@ describe('BodyViewer', () => {
 		expect(screen.getByRole('button', { name: /Baixar body/i })).toBeInTheDocument();
 	});
 
+	test('mostra inteiros grandes exatamente como o servidor enviou', () => {
+		const { container } = render(
+			<BodyViewer body='{"id":1234567890123456789,"v":1.0}' mimeType="application/json" />,
+		);
+		expect(container).toHaveTextContent('1234567890123456789');
+		expect(container).toHaveTextContent('"v": 1.0');
+	});
+
 	test('renderiza JSON com pretty-print e mostra MIME badge', () => {
 		render(<BodyViewer body='{"id":42,"name":"test"}' mimeType="application/json" />);
 		// O conteúdo é renderizado via dangerouslySetInnerHTML com pre, texto deve estar presente

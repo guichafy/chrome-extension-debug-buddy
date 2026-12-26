@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { LucideIcon } from '@/components/ui/lucide-icon';
 import type { BodyEncoding } from '@/domain/http';
+import { formatJson } from '@/domain/jsonFormat';
 import { cn } from '@/lib/utils';
 import {
 	capturedBodyBytes,
@@ -260,7 +261,7 @@ function JsonBody({ body }: { body: string }) {
 	const { t } = useTranslation('commandCenter');
 	const formatted = useMemo(() => {
 		try {
-			return { html: highlightJson(JSON.stringify(JSON.parse(body), null, 2)) };
+			return { html: highlightJson(formatJson(body)) };
 		} catch (error) {
 			return {
 				error: t('bodyViewer.invalidJson', {
