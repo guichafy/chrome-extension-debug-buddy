@@ -204,4 +204,13 @@ describe('SiteHeader Component', () => {
 		expect((startButton as HTMLButtonElement).disabled).toBe(true);
 		expect(screen.getByText('Selecionar Aba')).toBeTruthy();
 	});
+
+	test('com a análise ativa, o botão da aba não abre o seletor e explica o motivo', () => {
+		const onSelectTabClick = vi.fn();
+		render(<SiteHeader {...mockProps} isDebugging onSelectTabClick={onSelectTabClick} />);
+
+		fireEvent.click(screen.getAllByText('Test Tab')[0].closest('button')!);
+		expect(onSelectTabClick).not.toHaveBeenCalled();
+		expect(screen.getByText('Pare a análise para trocar de aba.')).toBeTruthy();
+	});
 });

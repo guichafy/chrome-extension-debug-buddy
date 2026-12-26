@@ -71,7 +71,13 @@ vi.mock('@/hooks/useRequestSelection', () => ({
 
 vi.mock('@/components/layout/AppSidebar', () => ({ AppSidebar: () => null }));
 vi.mock('@/components/layout/SiteHeader', () => ({ SiteHeader: () => null }));
-vi.mock('@/components/select-tab/SelectTabDialog', () => ({ SelectTabDialog: () => null }));
+vi.mock('@/components/select-tab/SelectTabDialog', () => ({
+	SelectTabDialog: ({ onSelectTab }: { onSelectTab: (...args: unknown[]) => void }) => (
+		<button type="button" data-testid="pick-tab" onClick={() => onSelectTab(9, 'B', 'https://b/')}>
+			escolher
+		</button>
+	),
+}));
 vi.mock('@/hooks/useDebugging', () => ({
 	useDebugging: () => ({
 		isDebugging: false,
@@ -402,5 +408,22 @@ describe('Layout — Dock target quando selection é não-pendente', () => {
 			const params = new URLSearchParams(locationProbe.search);
 			expect(params.get('edit')).toBe('pending-2');
 		});
+	});
+});
+
+describe('Layout — falha ao trocar a aba alvo', () => {
+	test('mostra o motivo e permite dispensar o aviso', async () => {
+		vi.mocked(chrome.runtime.sendMessage).mockResolvedValue({
+			success: false,
+			errorCode: 'analysis_active',
+		} as any);
+		renderAt('/command-center');
+		fireEvent.click(screen.getByTestId('pick-tab'));
+
+		expect(await screen.findByTestId('action-error')).toHaveTextContent(
+			'A análise está ativa em outra aba',
+		);
+		fireEvent.click(screen.getByRole('button', { name: 'Fechar aviso' }));
+		expect(screen.queryByTestId('action-error')).toBeNull();
 	});
 });

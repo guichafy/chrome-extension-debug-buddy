@@ -1376,6 +1376,17 @@ const handleSelectTargetTab: ActionHandler = (_message, _sender, sendResponse) =
 };
 
 const handleSetTargetTab: ActionHandler = (message, _sender, sendResponse) => {
+	// A interceptação continua presa à aba anexada: trocar só o alvo mostraria
+	// uma aba na UI enquanto o tráfego e a gravação vêm de outra.
+	if (message.tabId && attachedTabId !== null && message.tabId !== attachedTabId) {
+		sendResponse({
+			success: false,
+			errorCode: 'analysis_active' satisfies import('@/types/messages').SetTargetTabErrorCode,
+			error: 'A análise está ativa em outra aba. Pare a análise para trocar de aba.',
+		});
+		return false;
+	}
+
 	// Armazenar informações da aba selecionada
 	if (message.tabId) {
 		targetTabId = message.tabId;
@@ -3452,11 +3463,11 @@ async function recordCapture(requestId: string, record: InterceptedResponse): Pr
 }
 
 // Sub-projeto 3 — pipeline: extrai signals da response e atualiza techs do host.
-// Roda só quando há tabId conhecido (debugger anexado a um targetTab válido).
+// O tráfego vem da aba anexada — é nela que os sinais são contabilizados.
 function ingestInsightsFor(record: InterceptedResponse): void {
-	if (targetTabId === null) return;
+	if (attachedTabId === null) return;
 	try {
-		ingestBgSignalsForRequest(targetTabId, record);
+		ingestBgSignalsForRequest(attachedTabId, record);
 	} catch (err) {
 		console.warn('[live-insights] falha em ingestBgSignalsForRequest:', err);
 	}

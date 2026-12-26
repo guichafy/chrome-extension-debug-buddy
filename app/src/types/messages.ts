@@ -76,6 +76,9 @@ export type MessageAction =
 	// Phase M — hidratação do drawer Live Insights ao abrir
 	| 'getLiveSnapshot';
 
+// Motivos com que o background recusa `setTargetTab`.
+export type SetTargetTabErrorCode = 'analysis_active';
+
 export interface Message {
 	action: MessageAction;
 	tabId?: number;

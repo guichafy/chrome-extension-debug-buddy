@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/sheet';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import type { MetricsAggregate } from '@/lib/networkMetrics';
 import { NetworkMetricsBar } from './NetworkMetricsBar';
 import { RecordingToggle } from '@/components/recording/RecordingToggle';
@@ -50,6 +51,8 @@ export function SiteHeader({
 }: SiteHeaderProps) {
 	const { t } = useTranslation('layout');
 	const tabState = resolveTabButtonState(targetTab);
+	// O background recusa trocar de aba com a análise ativa.
+	const tabLocked = isDebugging && tabState === 'available';
 	const [liveInsightsCount, setLiveInsightsCount] = useState(0);
 
 	const tabButtonIcon: LucideIconName = tabState === 'closed' ? 'alert-triangle' : 'tab';
@@ -130,8 +133,9 @@ export function SiteHeader({
 												})
 											: undefined
 									}
-									className={tabButtonClassName}
-									onClick={onSelectTabClick}
+									aria-disabled={tabLocked || undefined}
+									className={cn(tabButtonClassName, tabLocked && 'cursor-not-allowed opacity-60')}
+									onClick={tabLocked ? undefined : onSelectTabClick}
 								>
 									<LucideIcon name={tabButtonIcon} className="h-4 w-4 flex-shrink-0" />
 									<span className="truncate">{tabButtonLabel}</span>
@@ -142,6 +146,7 @@ export function SiteHeader({
 									<div>
 										<div className="font-medium">{targetTab.title}</div>
 										<div className="text-xs text-muted-foreground">{targetTab.url}</div>
+										{tabLocked && <div className="mt-1 text-xs">{t('header.stopToSwitchTab')}</div>}
 									</div>
 								</TooltipContent>
 							)}

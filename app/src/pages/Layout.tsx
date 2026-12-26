@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { SelectTabDialog } from '../components/select-tab/SelectTabDialog';
 import { AppSidebar } from '../components/layout/AppSidebar';
 import { SiteHeader } from '../components/layout/SiteHeader';
+import { ActionErrorBanner } from '../components/layout/ActionErrorBanner';
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDebugging } from '../hooks/useDebugging';
@@ -15,6 +16,7 @@ import { useSessionMarker } from '../hooks/useSessionMarker';
 import { useNetworkMetrics } from '../hooks/useNetworkMetrics';
 import { PendingActionDock } from '@/components/command-center/PendingActionDock';
 import { usePendingHotkeys } from '@/components/command-center/usePendingHotkeys';
+import type { SetTargetTabErrorCode } from '@/types/messages';
 import type { AppOutletContext } from '@/types/outletContext';
 
 const RouteFallback: React.FC = () => (
@@ -30,7 +32,7 @@ const RouteFallback: React.FC = () => (
 );
 
 const Layout: React.FC = () => {
-	const { t } = useTranslation('layout');
+	const { t } = useTranslation(['layout', 'common']);
 	const { isDebugging, targetTab, startDebugging, stopDebugging } = useDebugging();
 
 	// Estado consolidado: o Layout passa a ser dono dos hooks que antes eram
@@ -64,13 +66,29 @@ const Layout: React.FC = () => {
 		};
 	}, []);
 
-	const handleSelectTab = (tabId: number, tabTitle: string, tabUrl: string) => {
-		chrome.runtime.sendMessage({
-			action: 'setTargetTab',
-			tabId,
-			tabTitle,
-			tabUrl,
-		});
+	const [actionError, setActionError] = useState<string | null>(null);
+	const dismissActionError = useCallback(() => setActionError(null), []);
+
+	const handleSelectTab = async (tabId: number, tabTitle: string, tabUrl: string) => {
+		setActionError(null);
+		let failure: { errorCode?: SetTargetTabErrorCode; error?: string };
+		try {
+			const response = await chrome.runtime.sendMessage({
+				action: 'setTargetTab',
+				tabId,
+				tabTitle,
+				tabUrl,
+			});
+			if (response?.success) return;
+			failure = response ?? { error: t('common:errors.noResponse') };
+		} catch (error) {
+			failure = { error: error instanceof Error ? error.message : String(error) };
+		}
+		setActionError(
+			failure.errorCode === 'analysis_active'
+				? t('actionError.analysisActive')
+				: t('actionError.selectTab', { error: failure.error }),
+		);
 	};
 
 	// Memoizar o objeto context para evitar re-render em cascata em todas as
@@ -243,6 +261,7 @@ const Layout: React.FC = () => {
 					onStopDebugging={() => stopDebugging()}
 					metrics={metrics}
 				/>
+				{actionError && <ActionErrorBanner message={actionError} onDismiss={dismissActionError} />}
 				<div className="main-content-container flex-1 min-h-0 min-w-0 overflow-hidden">
 					<Suspense fallback={<RouteFallback />}>
 						<Outlet context={outletContext} />

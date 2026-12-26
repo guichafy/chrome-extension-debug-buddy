@@ -25,6 +25,7 @@ const layout = {
 		tabNoLongerAvailable: 'Aba não está mais disponível',
 		lastTab: 'Última aba: {{title}}',
 		clickToSelectNewTab: 'Clique para selecionar uma nova aba.',
+		stopToSwitchTab: 'Pare a análise para trocar de aba.',
 		startAnalysis: 'Iniciar Análise',
 		stopAnalysis: 'Parar Análise',
 		liveInsights: 'Live Insights',
@@ -42,6 +43,11 @@ const layout = {
 		resources: '{{value}} resources',
 		resourcesTooltip:
 			'Soma dos response bodies decodificados que a extensão capturou. Bodies binários ou acima do cap não contam (viram bodyUnavailableReason).',
+	},
+	actionError: {
+		dismiss: 'Fechar aviso',
+		analysisActive: 'A análise está ativa em outra aba. Pare a análise antes de trocar a aba alvo.',
+		selectTab: 'Não foi possível selecionar a aba: {{error}}',
 	},
 	dock: {
 		ignoreAllResult: '{{succeeded}} ignorada(s) com sucesso, {{failed}} falha(s):\n{{detail}}',
