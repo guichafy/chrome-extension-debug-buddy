@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test';
+import type { Rule } from '../../src/types/rules';
 import { attachDebuggerToTarget } from '../helpers/debugger';
 import { getExtensionId, launchExtensionContext } from '../helpers/extension';
+import { seedRules } from '../helpers/seed';
 
 // Garante que a extensão continua funcional sem as permissões `tabs` e
 // `webNavigation` (removidas para reduzir o escopo pedido na Chrome Web Store).
 // - `tabs`: url/title das abas vêm da host permission <all_urls>.
 // - `webNavigation`: navegação do main frame chega via CDP Page.frameNavigated.
+// - `offscreen`: reason IFRAME_SCRIPTING executa scripts avançados e fecha via closeDocument().
 
 const TARGET_URL = 'http://localhost:3100/target.html';
 
@@ -142,6 +145,72 @@ test('sem "webNavigation": navegação na aba analisada gera evento de rota e si
 				{ timeout: 15_000 },
 			)
 			.toBe(true);
+	} finally {
+		await context.close();
+	}
+});
+
+test('offscreen (IFRAME_SCRIPTING): executa transform avançado e chama closeDocument ao parar depuração', async () => {
+	const context = await launchExtensionContext();
+	try {
+		const extId = await getExtensionId(context);
+		const now = Date.now();
+		const advancedTransformRule: Rule = {
+			id: 'e2e-offscreen-transform',
+			name: 'E2E offscreen transform',
+			enabled: true,
+			stage: 'response',
+			matchers: [
+				{ type: 'url', enabled: true, pattern: '/api/users', isRegex: false },
+				{ type: 'method', enabled: true, method: 'GET' },
+			],
+			actions: [
+				{
+					type: 'transform',
+					enabled: true,
+					mode: 'advanced',
+					advancedScript:
+						'return { ...response, users: [{ id: 99, name: "offscreen-transformed" }] };',
+				},
+			],
+			createdAt: now,
+			updatedAt: now,
+		};
+		await seedRules(context, [advancedTransformRule]);
+
+		const targetPage = await context.newPage();
+		await targetPage.goto(TARGET_URL);
+		await expect(targetPage.locator('#users-data')).toContainText('real-user');
+
+		const optionsPage = await attachDebuggerToTarget(context, extId, targetPage);
+		await targetPage.reload();
+		await expect(targetPage.locator('#users-data')).toContainText('offscreen-transformed');
+
+		const offscreenCountAfterRun = await optionsPage.evaluate(async () => {
+			const contexts = await chrome.runtime.getContexts({
+				contextTypes: ['OFFSCREEN_DOCUMENT' as chrome.runtime.ContextType],
+			});
+			return contexts.length;
+		});
+		expect(offscreenCountAfterRun).toBe(1);
+
+		const stopResult = await optionsPage.evaluate(() =>
+			chrome.runtime.sendMessage({ action: 'stopDebugging' }),
+		);
+		expect(stopResult).toMatchObject({ success: true });
+
+		await expect
+			.poll(
+				() =>
+					optionsPage.evaluate(async () => {
+						const contexts = await chrome.runtime.getContexts({
+							contextTypes: ['OFFSCREEN_DOCUMENT' as chrome.runtime.ContextType],
+						});
+						return contexts.length;
+					}),
+				{ timeout: 10_000 },
+			)
+			.toBe(0);
 	} finally {
 		await context.close();
 	}

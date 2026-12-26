@@ -29,8 +29,9 @@ describe('lifecycle binding (background)', () => {
 	});
 
 	test('startDebugging inicia gravacao quando recordingDisabled=false', async () => {
-		const { _testStartDebugging } = await import('../background');
-		await _testStartDebugging(123);
+		await import('../background');
+		const { startDebugging } = await import('../debugLifecycle');
+		await startDebugging(123);
 		const session = await sessionStore.findActiveByTab(123);
 		expect(session).not.toBeNull();
 		expect(session!.endedAt).toBeNull();
@@ -39,8 +40,9 @@ describe('lifecycle binding (background)', () => {
 	test('startDebugging broadcasta recordingStateChanged via runtime.sendMessage (sidepanel reach)', async () => {
 		const sendMessageMock = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
 		sendMessageMock.mockClear();
-		const { _testStartDebugging } = await import('../background');
-		await _testStartDebugging(321);
+		await import('../background');
+		const { startDebugging } = await import('../debugLifecycle');
+		await startDebugging(321);
 		const calls = sendMessageMock.mock.calls.map((c) => c[0] as Record<string, unknown>);
 		const recordingBroadcast = calls.find(
 			(c) => c?.action === 'recordingStateChanged' && c?.active === true,
@@ -56,18 +58,20 @@ describe('lifecycle binding (background)', () => {
 
 	test('startDebugging NAO inicia gravacao quando recordingDisabled=true', async () => {
 		await setRecordingDisabled(true);
-		const { _testStartDebugging } = await import('../background');
-		await _testStartDebugging(124);
+		await import('../background');
+		const { startDebugging } = await import('../debugLifecycle');
+		await startDebugging(124);
 		const session = await sessionStore.findActiveByTab(124);
 		expect(session).toBeNull();
 	});
 
 	test('stopDebugging encerra gravacao ativa', async () => {
-		const { _testStartDebugging, _testStopDebugging } = await import('../background');
-		await _testStartDebugging(125);
+		await import('../background');
+		const { startDebugging, stopDebugging } = await import('../debugLifecycle');
+		await startDebugging(125);
 		const before = await sessionStore.findActiveByTab(125);
 		expect(before).not.toBeNull();
-		await _testStopDebugging();
+		await stopDebugging();
 		const after = await sessionStore.findActiveByTab(125);
 		expect(after).toBeNull(); // findActiveByTab retorna null pra sessões com endedAt setado
 	});
@@ -85,8 +89,9 @@ describe('lifecycle binding (background)', () => {
 			}
 			return {};
 		});
-		const { _testStartDebugging } = await import('../background');
-		await _testStartDebugging(200);
+		await import('../background');
+		const { startDebugging } = await import('../debugLifecycle');
+		await startDebugging(200);
 		// Sessão foi criada por startSession e depois encerrada via rollback —
 		// findActiveByTab retorna null porque endedAt foi setado.
 		const session = await sessionStore.findActiveByTab(200);
@@ -133,7 +138,8 @@ describe('persistRequest / patchRequest broadcast ordering', () => {
 	}
 
 	test('persistRequest broadcasta newRequest ANTES de aguardar saveRequest', async () => {
-		const { _testPersistRequest } = await import('../background');
+		await import('../background');
+		const { persistRequest } = await import('../requestPersistence');
 		// Importa a MESMA instância de indexedDBService que background.ts usa
 		// (após vi.resetModules() o registry é fresh — não dá pra usar o import
 		// estático no topo do arquivo).
@@ -151,7 +157,7 @@ describe('persistRequest / patchRequest broadcast ordering', () => {
 		const sendMessageSpy = chrome.tabs.sendMessage as unknown as ReturnType<typeof vi.fn>;
 		sendMessageSpy.mockClear();
 
-		const promise = _testPersistRequest('req-broadcast-first', makeRequest());
+		const promise = persistRequest('req-broadcast-first', makeRequest());
 
 		// Antes de qualquer microtask resolver, broadcast já deve ter sido chamado.
 		// saveRequest também — mas a promise dele ainda não resolveu.
@@ -175,13 +181,14 @@ describe('persistRequest / patchRequest broadcast ordering', () => {
 	});
 
 	test('patchRequest broadcasta requestUpdated ANTES de aguardar saveRequest', async () => {
-		const { _testPersistRequest, _testPatchRequest } = await import('../background');
+		await import('../background');
+		const { persistRequest, patchRequest } = await import('../requestPersistence');
 		const { indexedDBService } = await import('@/lib/indexedDB');
 		primeInterceptorTab();
 
 		// Pré-popula allRequests via persistRequest com save resolvendo imediato.
 		const initialSaveSpy = vi.spyOn(indexedDBService, 'saveRequest').mockResolvedValue(true);
-		await _testPersistRequest('req-patch', makeRequest());
+		await persistRequest('req-patch', makeRequest());
 		initialSaveSpy.mockRestore();
 
 		const sendMessageSpy = chrome.tabs.sendMessage as unknown as ReturnType<typeof vi.fn>;
@@ -194,7 +201,7 @@ describe('persistRequest / patchRequest broadcast ordering', () => {
 		});
 		const saveSpy = vi.spyOn(indexedDBService, 'saveRequest').mockImplementation(() => savePending);
 
-		const promise = _testPatchRequest('req-patch', { duration: 123 });
+		const promise = patchRequest('req-patch', { duration: 123 });
 
 		await Promise.resolve();
 		expect(sendMessageSpy).toHaveBeenCalled();
@@ -224,7 +231,7 @@ describe('falha no auto-stop da gravação', () => {
 		if (!session) throw new Error('Sessão não iniciada');
 		const { sessionStore } = await import('@/lib/session/storage');
 		vi.spyOn(bg.recorder, 'stopSession').mockRejectedValueOnce(new Error('falha transitória'));
-		await bg.background._testStopDebugging();
+		await bg.stopDebugging();
 		expect(bg.attached.size).toBe(0);
 		expect((await sessionStore.get(session.id))?.endedAt).toEqual(expect.any(Number));
 		expect(await bg.session()).toBeNull();
@@ -235,7 +242,7 @@ describe('falha no auto-stop da gravação', () => {
 				sessionId: session.id,
 			}),
 		);
-		await bg.background._testStartDebugging(bg.tabId);
+		await bg.startDebugging(bg.tabId);
 		expect(await bg.session()).toMatchObject({
 			id: expect.not.stringMatching(session.id),
 			endedAt: null,
@@ -267,8 +274,9 @@ describe('falha no auto-stop da gravação', () => {
 		put.mockRestore();
 		// Recria o worker sem os mapas em memória, mantendo os dois storages.
 		vi.resetModules();
-		const restarted = await import('../background');
-		await restarted._testStartDebugging(bg.tabId);
+		await import('../background');
+		const { startDebugging } = await import('../debugLifecycle');
+		await startDebugging(bg.tabId);
 		expect((await sessionStore.get(session.id))?.endedAt).toBeLessThanOrEqual(stoppedBy);
 		expect(bg.data).not.toHaveProperty(`pendingRecordingStop:${bg.tabId}`);
 		expect(await sessionStore.findActiveByTab(bg.tabId)).toMatchObject({

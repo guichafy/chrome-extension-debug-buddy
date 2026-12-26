@@ -68,3 +68,9 @@ Analise e faça troubleshooting:
 Privacidade: seus dados ficam no seu navegador (armazenamento do Chrome e IndexedDB). O Debug Buddy não os envia para nenhum serviço próprio ou de terceiros. Você escolhe o que é mascarado — headers, corpos, saída do console, campos de formulário —, quais domínios nunca são gravados e por quanto tempo os dados ficam guardados.
 
 Enquanto uma aba está sendo analisada, o Chrome exibe nela a barra "começou a depurar este navegador". Isso é esperado: o Debug Buddy usa a API de depuração do Chrome para ver a atividade de rede da página e aplicar seus mocks.
+
+## Privacy — Permission justifications (CWS Dashboard)
+
+Reference copy for the **Privacy practices → Permissions** tab in the Chrome Web Store Developer Dashboard:
+
+- **`offscreen`**: Used exclusively with the `IFRAME_SCRIPTING` reason to host the extension's sandboxed `sandbox.html` iframe so user-authored JavaScript transform rules can run in an isolated null-origin sandbox (Manifest V3 service workers cannot host iframes or execute dynamic scripts). The offscreen document is created on demand only when an advanced transform rule executes and is closed via `chrome.offscreen.closeDocument()` when debugging stops, when no advanced transform rule remains enabled, or after 30 seconds of inactivity.

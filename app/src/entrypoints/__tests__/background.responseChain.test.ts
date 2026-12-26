@@ -100,7 +100,7 @@ describe('cadeia de regras no Response stage', () => {
 	test('encerrar a análise também entrega a resposta modificada', async () => {
 		const bg = await bootBackground({ rules: [makeRule('response', [setStatus, breakpoint])] });
 		await bg.paused(responsePaused());
-		await bg.background._testStopDebugging();
+		await bg.stopDebugging();
 		expect(bg.releases()).toEqual([
 			{
 				method: 'Fetch.fulfillRequest',

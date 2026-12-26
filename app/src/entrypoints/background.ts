@@ -15,7 +15,7 @@ import { REGISTRY as RECOMMENDATION_REGISTRY } from '@/lib/session/recommendatio
 import type { NetworkRuleEvent } from '@/lib/session/recommendations/types';
 import { base64ToArrayBuffer } from '@/lib/session/binaryTransport';
 import { parseDbsession } from '@/lib/session/importer';
-import { getRecordingDisabled, setRecordingDisabled } from '@/lib/session/recordingPreference';
+import { setRecordingDisabled } from '@/lib/session/recordingPreference';
 import { applyBodyPolicy } from '@/lib/session/sessionNetworkAdapter';
 import { describeException, toArgPreview } from '@/lib/session/consoleArgs';
 import { sessionStore } from '@/lib/session/storage';
@@ -27,7 +27,6 @@ import {
 	setPrivacyConfig,
 } from '@/lib/session/privacy/config';
 import { redactConsoleArgs } from '@/lib/session/privacy/consoleRedactor';
-import { redactHeaders } from '@/lib/session/privacy/headerRedactor';
 import { truncatePath } from '@/lib/session/privacy/pathTruncator';
 import { shouldIgnoreUrl } from '@/lib/session/privacy/urlGate';
 import type {
@@ -49,7 +48,7 @@ import type {
 	Rule,
 } from '@/types';
 import { diffRequestSnapshots, diffResponseSnapshots } from '@/domain/modificationDiff';
-import { EMPTY_SESSION_MARKER, type SessionMarker } from '@/types/sessionMarker';
+import { EMPTY_SESSION_MARKER } from '@/types/sessionMarker';
 import {
 	base64ToBytes,
 	type BodyEncoding,
@@ -70,7 +69,6 @@ import { findMatchingRulesChain, rulesNeedBody } from '@/domain/ruleMatching';
 import { findOrphanedRuleIds } from '@/domain/ruleLifecycle';
 import { type PlannedAction, processStageChain } from '@/domain/intercepted';
 import {
-	type AdvancedTransformResult,
 	ChainActionError,
 	type ChainResult,
 	type ExecutionContext,
@@ -91,6 +89,39 @@ import { extractBackgroundSignals } from '@/lib/insights/bgSignals';
 import { mergeHits } from '@/lib/insights/mergeHits';
 import { Scorer } from '@/lib/insights/scorer';
 import type { CompiledTech, TechHit } from '@/lib/insights/types';
+import {
+	bgState,
+	broadcastRecordingState,
+	broadcastSessionMarker,
+	broadcastToUI,
+	getErrorMessage,
+	isDebuggerDetachedError,
+	loadSessionMarker,
+	MAX_REQUEST_STAGE_EFFECTS,
+	pendingInterceptions,
+	pendingTimingPatches,
+	pendingTimingTimers,
+	persistSessionMarker,
+	type RequestStageEffects,
+	reloadPrivacyConfig,
+	requestStageEffects,
+} from './backgroundState';
+import {
+	configureDebugLifecycle,
+	getPendingRecordingStop,
+	handleExternalDebuggerDetach,
+	pendingStopKey,
+	startDebugging,
+	stopCaptureInTab,
+	stopDebugging,
+	tryAutoStartRecording,
+} from './debugLifecycle';
+import {
+	closeOffscreenDocument,
+	hasEnabledAdvancedTransformRule,
+	runAdvancedTransformInOffscreen,
+} from './offscreenTransform';
+import { patchRequest, persistRequest } from './requestPersistence';
 
 // --- Dispatcher helpers ---
 
@@ -141,40 +172,7 @@ type ActionHandler = (
 	sendResponse: (response: unknown) => void,
 ) => boolean | undefined;
 
-function getErrorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
-// Global variables
-let isDebugging = false;
-let attachedTabId: number | null = null;
-let rules: Rule[] = [];
-let pendingResponses: Record<string, InterceptedResponse> = {}; // Store intercepted responses
-// Phase 3 (dual-stage): fila unificada de interceptações pendentes. Cobre
-// ambos os stages (Request e Response) — populada pelos appliers
-// applyRequestBreakpoint/applyResponseBreakpoint via createPipelineContext.
-// Phase 5 substituirá `pendingResponses` por esta fila no consumo da UI.
-const pendingInterceptions: Map<string, QueuedInterception> = new Map();
-// O que a chain do Request stage fez com uma request que seguiu para a rede.
-// O Response stage da mesma `requestId` consome a entry ao persistir. Terminais
-// (mock/block) gravam direto no registro e NÃO entram neste map.
-interface RequestStageEffects {
-	appliedTypes: AppliedType[];
-	requestModified?: RequestModificationSnapshot;
-	delayMs?: number;
-	editedAtRuntime?: true;
-}
-// O CDP pode ecoar no Response stage a request já editada. Guardamos o
-// original só para os diffs e apenas até o desfecho, separado do registro público.
-const requestStageEffects = new Map<string, RequestStageEffects & { original?: RequestSnapshot }>();
-// Cap defensivo: se uma request alterada no Request stage nunca chegar ao
-// Response stage (redirect, abort, falha), a entry é podada por
-// Network.loadingFailed; ainda assim limitamos o tamanho para evitar
-// crescimento sem limite em sessões longas.
-const MAX_REQUEST_STAGE_EFFECTS = 2000;
-let allRequests: Record<string, InterceptedResponse> = {}; // Store all requests
-// Variáveis globais para rastrear abas
-let interceptorTabId: number | null = null;
+// Variáveis globais para rastrear a aba alvo selecionada pelo usuário
 let targetTabId: number | null = null;
 let targetTabTitle = '';
 let targetTabUrl = '';
@@ -182,24 +180,6 @@ let targetTabUrl = '';
 // ou por descarte) e ainda não foi substituída. Mantemos title/url do último
 // estado conhecido para que a UI possa mostrar "Aba indisponível: <título>".
 let targetTabClosed = false;
-
-// SessionMarker: dois pontos de tempo que delimitam as janelas "Sessão" e
-// "Página atual" exibidas pelo NetworkMetricsBar do header. Persistido em
-// chrome.storage.local pra sobreviver ao reload do service worker (MV3).
-let sessionMarker: SessionMarker = { ...EMPTY_SESSION_MARKER };
-
-// privacyConfig em cache local. Carregado de chrome.storage.local no boot e
-// recarregado em chrome.storage.onChanged. Quando null (boot ainda não
-// terminou), os capture sites pulam a redação — best-effort, não falha.
-let livePrivacyConfig: RedactionConfig | null = null;
-
-async function reloadPrivacyConfig(): Promise<void> {
-	try {
-		livePrivacyConfig = await getPrivacyConfig();
-	} catch (err) {
-		console.warn('[privacy] reloadPrivacyConfig falhou:', err);
-	}
-}
 
 void reloadPrivacyConfig();
 
@@ -278,9 +258,9 @@ async function handleConsoleAPI(
 		args: params.args.map(toArgPreview),
 		stackTrace: toStackFrames(params.stackTrace),
 	};
-	if (livePrivacyConfig) {
-		event.args = redactConsoleArgs(event.args, livePrivacyConfig);
-		if (event.stackTrace && livePrivacyConfig.truncateUserPaths) {
+	if (bgState.livePrivacyConfig) {
+		event.args = redactConsoleArgs(event.args, bgState.livePrivacyConfig);
+		if (event.stackTrace && bgState.livePrivacyConfig.truncateUserPaths) {
 			event.stackTrace.frames = event.stackTrace.frames.map((f) => ({
 				...f,
 				url: truncatePath(f.url),
@@ -314,7 +294,7 @@ async function handleExceptionThrown(
 	// "SQLException: SELECT ... password='abc'"). Sem isso, a redaction de
 	// network/console deixaria um vazamento via stack-trace error events.
 	// `throw` de um objeto traz `chave: valor` como no console, daí o segundo passo.
-	const message = redactExceptionMessage(rawMessage, livePrivacyConfig);
+	const message = redactExceptionMessage(rawMessage, bgState.livePrivacyConfig);
 	const event: SessionEvent = {
 		type: 'error',
 		timestamp: params.timestamp,
@@ -322,7 +302,7 @@ async function handleExceptionThrown(
 		message,
 		stackTrace: toStackFrames(det.stackTrace),
 	};
-	if (livePrivacyConfig?.truncateUserPaths && event.stackTrace) {
+	if (bgState.livePrivacyConfig?.truncateUserPaths && event.stackTrace) {
 		event.stackTrace.frames = event.stackTrace.frames.map((f) => ({
 			...f,
 			url: truncatePath(f.url),
@@ -349,9 +329,9 @@ async function handleLogEntry(
 		args: [{ type: 'string', description: e.text }],
 		stackTrace: toStackFrames(e.stackTrace),
 	};
-	if (livePrivacyConfig) {
-		event.args = redactConsoleArgs(event.args, livePrivacyConfig);
-		if (event.stackTrace && livePrivacyConfig.truncateUserPaths) {
+	if (bgState.livePrivacyConfig) {
+		event.args = redactConsoleArgs(event.args, bgState.livePrivacyConfig);
+		if (event.stackTrace && bgState.livePrivacyConfig.truncateUserPaths) {
 			event.stackTrace.frames = event.stackTrace.frames.map((f) => ({
 				...f,
 				url: truncatePath(f.url),
@@ -430,47 +410,6 @@ export function buildResponseSnapshot(input: ResponseSnapshotInput): Intercepted
 	return out;
 }
 
-// Aplica redação em headers (resposta + requisição) e body de um InterceptedResponse.
-// Muta in-place para minimizar custo — a InterceptedResponse já é construída neste
-// frame (não há leitor concorrente). Chamado antes de persistRequest e
-// emitNetworkEventForSession nos pontos de captura.
-function applyPrivacyToInterceptedResponse(resp: InterceptedResponse): void {
-	const cfg = livePrivacyConfig;
-	if (!cfg || !cfg.enabled) return;
-	resp.headers = redactHeaders(resp.headers, cfg);
-	if (resp.response?.headers) {
-		resp.response.headers = redactHeaders(resp.response.headers, cfg);
-	}
-	if (resp.request?.headers) {
-		resp.request.headers = redactHeaders(resp.request.headers, cfg);
-	}
-	if (typeof resp.body === 'string') {
-		resp.body = redactBody(resp.body, cfg);
-	}
-	if (typeof resp.response?.body === 'string') {
-		resp.response.body = redactBody(resp.response.body, cfg);
-	}
-	if (typeof resp.request?.postData === 'string') {
-		resp.request.postData = redactBody(resp.request.postData, cfg);
-	}
-	if (resp.requestModified) {
-		const { headers, postData } = resp.requestModified;
-		resp.requestModified = {
-			...resp.requestModified,
-			...(headers ? { headers: redactHeaders(headers, cfg) } : {}),
-			...(postData !== undefined ? { postData: redactBody(postData, cfg) } : {}),
-		};
-	}
-	if (resp.responseModified) {
-		const { headers, body } = resp.responseModified;
-		resp.responseModified = {
-			...resp.responseModified,
-			...(headers ? { headers: redactHeaders(headers, cfg) } : {}),
-			...(body !== undefined ? { body: redactBody(body, cfg) } : {}),
-		};
-	}
-}
-
 async function emitNetworkEventForSession(
 	tabId: number,
 	requestId: string,
@@ -513,62 +452,6 @@ async function emitNetworkEventForSession(
 }
 
 // --- fim network event helper ---
-
-function broadcastSessionMarker(): void {
-	broadcastToUI('sessionMarkerUpdated', { sessionMarker });
-}
-
-async function persistSessionMarker(): Promise<void> {
-	try {
-		await chrome.storage.local.set({ sessionMarker });
-	} catch (err) {
-		console.error('Erro ao persistir sessionMarker:', err);
-	}
-}
-
-async function loadSessionMarker(): Promise<void> {
-	try {
-		const result = (await chrome.storage.local.get(['sessionMarker'])) as {
-			sessionMarker?: SessionMarker;
-		};
-		if (result.sessionMarker) {
-			sessionMarker = result.sessionMarker;
-		}
-	} catch (err) {
-		console.error('Erro ao carregar sessionMarker:', err);
-	}
-}
-
-// Background é a fonte de verdade da persistência. `persistRequest` grava
-// no in-memory cache + IndexedDB e broadcasta `newRequest` para a UI; quando
-// updates parciais chegam (ex.: duration assíncrono ou aprovação após dialog),
-// `patchRequest` mescla, persiste e broadcasta `requestUpdated`. Não dependemos
-// mais da UI estar montada para persistir — assim, navegar entre rotas durante
-// interceptação não perde dado (era a causa raiz do "request interceptada some
-// do histórico" e do issue #4).
-
-// Prioridade de matching: o array `rules` é a ordem oficial de avaliação.
-// `findMatchingRuleAction` (em `domain/ruleMatching`) itera nessa mesma
-// ordem e devolve a PRIMEIRA regra cuja matcher casa o request — "primeira
-// que casa vence". A ordem do array reflete o que o usuário vê e arrasta na
-// UI; `chrome.storage.onChanged` reabsorve a nova ordem em tempo real.
-// Regras com `enabled === false` ou `action.enabled === false` são puladas
-// e não bloqueiam regras subsequentes.
-
-function broadcastToUI(action: string, payload: Record<string, unknown>): void {
-	// Side panel (sidepanel.html) e popup não são "tabs" — chrome.tabs.sendMessage
-	// só alcança a página de opções carregada como aba normal. Para cobrir todas
-	// as extension pages abertas, complementamos com chrome.runtime.sendMessage,
-	// que entrega para todas as views da extensão (options + sidepanel + popup).
-	if (interceptorTabId !== null) {
-		chrome.tabs.sendMessage(interceptorTabId, { action, ...payload }).catch(() => {
-			// UI fechada ou navegando — sem problema; o IndexedDB permanece como fonte de verdade.
-		});
-	}
-	chrome.runtime.sendMessage({ action, ...payload }).catch(() => {
-		// Sem listener ativo (todas as UIs fechadas) — sem problema.
-	});
-}
 
 // Cache de top-frame URL por tab. Recommendations regra `mixed-content`
 // precisa saber o origin da página principal — invalidamos a cada
@@ -864,16 +747,6 @@ function broadcastTargetTabState(
 	broadcastToUI(action, payload);
 }
 
-// `broadcastToUI` já entrega para options + sidepanel; este helper só
-// centraliza o nome da action para os call sites de gravação.
-function broadcastRecordingState(payload: {
-	tabId: number;
-	active: boolean;
-	sessionId?: string;
-}): void {
-	broadcastToUI('recordingStateChanged', payload);
-}
-
 function persistTargetTabInfo(): void {
 	chrome.storage.local.set({
 		targetTabInfo: {
@@ -885,69 +758,7 @@ function persistTargetTabInfo(): void {
 	});
 }
 
-async function persistRequest(requestId: string, request: InterceptedResponse): Promise<void> {
-	// Aplica redaction defensiva — todos os caminhos de captura passam por aqui
-	// (handleRequestPaused, applyMockResponse, applyTransformResponse, approve).
-	// In-place, idempotente — repetir é seguro porque [REDACTED] não casa as regex.
-	applyPrivacyToInterceptedResponse(request);
-	allRequests[requestId] = request;
-	// IMPORTANTE: broadcast ANTES do await IDB. UI precisa de reatividade
-	// instantânea — sessions store (que cresce com cada request) cria
-	// contenção na conexão IDB compartilhada e atrasa o saveRequest. Sem
-	// este reorder, requests aparecem em lote no Command Center.
-	// Trade-off: extensão recarregada entre broadcast e save = request fica
-	// só em memória (allRequests[id]) e não em IDB. Aceitável — recarga
-	// durante debug é raro e o dado em memória já é mostrado ao usuário.
-	broadcastToUI('newRequest', { requestId, request });
-	try {
-		await indexedDBService.saveRequest(requestId, request);
-	} catch (err) {
-		console.error(`Erro ao salvar requisição ${requestId} no IndexedDB:`, err);
-	}
-}
-
-async function patchRequest(
-	requestId: string,
-	updates: Partial<InterceptedResponse>,
-): Promise<void> {
-	const existing = allRequests[requestId];
-	if (!existing) return;
-	const merged = { ...existing, ...updates };
-	allRequests[requestId] = merged;
-	// Mesmo padrão de persistRequest: broadcast ANTES do await IDB pra
-	// preservar reatividade no Command Center sob contenção do sessions store.
-	broadcastToUI('requestUpdated', { requestId, updates });
-	try {
-		await indexedDBService.saveRequest(requestId, merged);
-	} catch (err) {
-		console.error(`Erro ao atualizar requisição ${requestId} no IndexedDB:`, err);
-	}
-
-	// Espelhar updates relevantes no snapshot da sessão ativa. Necessário porque
-	// approve/modify de breakpoint chega DEPOIS do emitNetworkEventForSession —
-	// sem este espelhamento, o Replay viewer mostraria forever-pending com body
-	// original. Cobre também duration assíncrono (NetworkTimingTracker callback).
-	// Roda detached do main flow (não bloqueia a resposta UI), e é idempotente.
-	if (attachedTabId !== null) {
-		const tabId = attachedTabId;
-		(async () => {
-			try {
-				const session = await recorder.getActiveByTab(tabId);
-				if (!session) return;
-				await recorder.patchNetworkEventRequest(session.id, requestId, updates);
-			} catch (err) {
-				console.warn('[session] patchNetworkEventRequest falhou:', err);
-			}
-		})();
-	}
-}
-
-// Coalesce timing updates (duration + networkTiming chegam quase juntos via
-// callbacks separados). Um único patchRequest ao final reduz pela metade os
-// IDB writes do requests store + os espelhamentos em session.
 const TIMING_FLUSH_DEBOUNCE_MS = 50;
-const pendingTimingPatches = new Map<string, Partial<InterceptedResponse>>();
-const pendingTimingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function scheduleTimingFlush(requestId: string): void {
 	const existing = pendingTimingTimers.get(requestId);
@@ -1036,7 +847,7 @@ async function resolveOrphanedPendings(prevRules: Rule[], nextRules: Rule[]): Pr
 			);
 		}
 		pendingInterceptions.delete(requestId);
-		delete pendingResponses[requestId];
+		delete bgState.pendingResponses[requestId];
 		await patchRequest(requestId, { isWaiting: false });
 	}
 	console.log(
@@ -1050,9 +861,14 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
 	if (changes.rules) {
 		const prevRules: Rule[] = (changes.rules.oldValue as Rule[] | undefined) ?? [];
 		const nextRules: Rule[] = (changes.rules.newValue as Rule[] | undefined) ?? [];
-		rules = nextRules;
-		console.log(`Regras atualizadas: ${rules.length} regras carregadas`);
+		bgState.rules = nextRules;
+		console.log(`Regras atualizadas: ${bgState.rules.length} regras carregadas`);
 		void resolveOrphanedPendings(prevRules, nextRules);
+		if (!hasEnabledAdvancedTransformRule(nextRules)) {
+			void closeOffscreenDocument().catch((err) => {
+				console.warn('[offscreen] falha ao fechar documento após alteração de regras:', err);
+			});
+		}
 	}
 	if (changes.privacyConfig) {
 		void reloadPrivacyConfig();
@@ -1128,8 +944,8 @@ chrome.action.onClicked.addListener(() => {
 		(tab) => {
 			// Guardar o ID da aba do interceptor
 			if (tab && tab.id) {
-				interceptorTabId = tab.id;
-				console.log(`Aba do interceptor criada com ID: ${interceptorTabId}`);
+				bgState.interceptorTabId = tab.id;
+				console.log(`Aba do interceptor criada com ID: ${bgState.interceptorTabId}`);
 			}
 		},
 	);
@@ -1140,12 +956,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 	topFrameUrlCache.delete(tabId);
 	clearLiveSnapshot(tabId);
 
-	if (tabId === interceptorTabId) {
+	if (tabId === bgState.interceptorTabId) {
 		console.log('Aba do interceptor fechada, parando debugging');
-		interceptorTabId = null;
+		bgState.interceptorTabId = null;
 
 		// Parar debugging se estiver ativo
-		if (isDebugging && attachedTabId !== null) {
+		if (bgState.isDebugging && bgState.attachedTabId !== null) {
 			stopDebugging().catch(console.error);
 		}
 	}
@@ -1203,7 +1019,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 // mostrar fantasmas.
 function clearPendingRequestsOnNavigation(): void {
 	const pendingIds = new Set<string>([
-		...Object.keys(pendingResponses),
+		...Object.keys(bgState.pendingResponses),
 		...pendingInterceptions.keys(),
 	]);
 	requestStageEffects.clear();
@@ -1221,14 +1037,14 @@ function dropDeadPending(requestId: string): void {
 function closePendingWithError(requestId: string, captureError: string): void {
 	const stage = pendingInterceptions.get(requestId)?.stage;
 	pendingInterceptions.delete(requestId);
-	delete pendingResponses[requestId];
+	delete bgState.pendingResponses[requestId];
 	requestStageEffects.delete(requestId);
 	void patchRequest(requestId, { isWaiting: false, captureError }).catch((err) => {
 		console.warn(`[interception] falha ao limpar pending ${requestId}:`, err);
 	});
-	const record = allRequests[requestId];
-	if (stage === 'request' && record && attachedTabId !== null) {
-		emitNetworkEventForSession(attachedTabId, requestId, record).catch((err) => {
+	const record = bgState.allRequests[requestId];
+	if (stage === 'request' && record && bgState.attachedTabId !== null) {
+		emitNetworkEventForSession(bgState.attachedTabId, requestId, record).catch((err) => {
 			console.warn(`[session] evento de ${requestId} encerrada na pausa falhou:`, err);
 		});
 	}
@@ -1299,7 +1115,7 @@ async function handleTopFrameNavigation(details: {
 	// Bug 4: probe deve emitir detection a cada navegação enquanto a tab está
 	// sendo interceptada, mesmo sem session de gravação (modo passivo).
 	// Taps são instalados pelo probe incondicionalmente — ver C1.
-	const interceptingThisTab = isDebugging && attachedTabId === details.tabId;
+	const interceptingThisTab = bgState.isDebugging && bgState.attachedTabId === details.tabId;
 	if (interceptingThisTab) {
 		try {
 			await chrome.tabs.sendMessage(details.tabId, {
@@ -1344,8 +1160,8 @@ async function handleTopFrameNavigation(details: {
 			action: '__rrweb_start',
 			sessionId: session.id,
 			recordCanvas: session.metadata.canvasCaptureEnabled,
-			maskTextSelector: livePrivacyConfig?.rrwebMaskTextSelector,
-			maskAllInputs: livePrivacyConfig?.rrwebMaskAllInputs,
+			maskTextSelector: bgState.livePrivacyConfig?.rrwebMaskTextSelector,
+			maskAllInputs: bgState.livePrivacyConfig?.rrwebMaskAllInputs,
 		});
 	} catch (err) {
 		const msg = String(err);
@@ -1394,12 +1210,12 @@ const handleStopDebugging: ActionHandler = (message, sender, sendResponse) => {
 };
 
 const handleGetDebuggingStatus: ActionHandler = (_message, _sender, sendResponse) => {
-	sendResponse({ isDebugging });
+	sendResponse({ isDebugging: bgState.isDebugging });
 	return false; // Indicates we've responded synchronously
 };
 
 const handleGetPendingResponses: ActionHandler = (_message, _sender, sendResponse) => {
-	sendResponse({ pendingResponses });
+	sendResponse({ pendingResponses: bgState.pendingResponses });
 	return false; // Indicates we've responded synchronously
 };
 
@@ -1413,14 +1229,14 @@ const handleGetPendingInterceptions: ActionHandler = (_message, _sender, sendRes
 };
 
 const handleGetAllRequests: ActionHandler = (_message, _sender, sendResponse) => {
-	sendResponse({ allRequests });
+	sendResponse({ allRequests: bgState.allRequests });
 	return false; // Indicates we've responded synchronously
 };
 
 const handleGetResponseDetails: ActionHandler = (message, _sender, sendResponse) => {
 	const { requestId } = message;
-	if (requestId && pendingResponses[requestId]) {
-		sendResponse({ success: true, response: pendingResponses[requestId] });
+	if (requestId && bgState.pendingResponses[requestId]) {
+		sendResponse({ success: true, response: bgState.pendingResponses[requestId] });
 	} else {
 		sendResponse({ success: false, error: 'Response not found' });
 	}
@@ -1429,9 +1245,9 @@ const handleGetResponseDetails: ActionHandler = (message, _sender, sendResponse)
 
 const handleSelectTargetTab: ActionHandler = (_message, _sender, sendResponse) => {
 	// Notificar a página principal para abrir o modal de seleção de aba
-	if (interceptorTabId) {
+	if (bgState.interceptorTabId) {
 		chrome.tabs
-			.sendMessage(interceptorTabId, {
+			.sendMessage(bgState.interceptorTabId, {
 				action: 'openSelectTabDialog',
 			})
 			.catch(() => {
@@ -1445,7 +1261,7 @@ const handleSelectTargetTab: ActionHandler = (_message, _sender, sendResponse) =
 const handleSetTargetTab: ActionHandler = (message, _sender, sendResponse) => {
 	// A interceptação continua presa à aba anexada: trocar só o alvo mostraria
 	// uma aba na UI enquanto o tráfego e a gravação vêm de outra.
-	if (message.tabId && attachedTabId !== null && message.tabId !== attachedTabId) {
+	if (message.tabId && bgState.attachedTabId !== null && message.tabId !== bgState.attachedTabId) {
 		sendResponse({
 			success: false,
 			errorCode: 'analysis_active' satisfies SetTargetTabErrorCode,
@@ -1475,28 +1291,28 @@ const handleClearAllRequests: ActionHandler = (message, sender, sendResponse) =>
 	return runAsyncHandler(async () => {
 		// Durante a transação as novas capturas entram em um mapa separado.
 		// Em caso de falha, restaura o histórico sem apagar essas capturas.
-		const previous = allRequests;
+		const previous = bgState.allRequests;
 		const incoming: Record<string, InterceptedResponse> = {};
-		allRequests = incoming;
+		bgState.allRequests = incoming;
 		try {
 			if ((await indexedDBService.clearAllRequests()) !== true) {
 				throw new Error('IndexedDB did not confirm history deletion');
 			}
 		} catch (err) {
-			if (allRequests === incoming) allRequests = { ...previous, ...incoming };
+			if (bgState.allRequests === incoming) bgState.allRequests = { ...previous, ...incoming };
 			return { success: false, error: getErrorMessage(err) };
 		}
 		// Se ainda estamos debugando, re-anchora a sessão para "agora": o usuário
 		// quer ver as próximas requests, não congelar o histórico em branco.
 		// Quando não há debug ativo, zera tudo (próximo startDebugging seta novamente).
-		if (isDebugging) {
-			sessionMarker = {
+		if (bgState.isDebugging) {
+			bgState.sessionMarker = {
 				sessionStartedAt: Date.now(),
 				currentPageUrl: null,
 				currentPageNavigatedAt: null,
 			};
 		} else {
-			sessionMarker = { ...EMPTY_SESSION_MARKER };
+			bgState.sessionMarker = { ...EMPTY_SESSION_MARKER };
 		}
 		persistSessionMarker();
 		broadcastSessionMarker();
@@ -1505,7 +1321,7 @@ const handleClearAllRequests: ActionHandler = (message, sender, sendResponse) =>
 };
 
 const handleGetSessionMarker: ActionHandler = (_message, _sender, sendResponse) => {
-	sendResponse({ sessionMarker });
+	sendResponse({ sessionMarker: bgState.sessionMarker });
 	return false;
 };
 
@@ -1520,7 +1336,7 @@ const handleApproveResponse: ActionHandler = (message, sender, sendResponse) => 
 			);
 		}
 
-		if (!requestId || !pendingResponses[requestId]) {
+		if (!requestId || !bgState.pendingResponses[requestId]) {
 			return { success: false, error: 'Response not found' };
 		}
 
@@ -1534,8 +1350,8 @@ const handleApproveResponse: ActionHandler = (message, sender, sendResponse) => 
 			}
 			try {
 				await applyResponseModifications(requestId, modifications);
-				const pendingResponse = pendingResponses[requestId];
-				delete pendingResponses[requestId];
+				const pendingResponse = bgState.pendingResponses[requestId];
+				delete bgState.pendingResponses[requestId];
 				// Filtra undefined: spread cego do `modifications` poderia apagar
 				// `headers`/`body` originais se o usuário só alterou `status`.
 				// Marcamos editedAtRuntime para que o histórico distinga
@@ -1577,7 +1393,7 @@ const handleApproveResponse: ActionHandler = (message, sender, sendResponse) => 
 			try {
 				await continueRequest(requestId);
 				console.log(`Request ${requestId} continued without modifications`);
-				delete pendingResponses[requestId];
+				delete bgState.pendingResponses[requestId];
 				patchRequest(requestId, { isWaiting: false });
 				return { success: true };
 			} catch (error) {
@@ -1601,7 +1417,7 @@ const handleApproveResponseWithEdit: ActionHandler = (message, sender, sendRespo
 			body?: string;
 		};
 
-		if (!requestId || !pendingResponses[requestId]) {
+		if (!requestId || !bgState.pendingResponses[requestId]) {
 			return { success: false, error: 'Response not found' };
 		}
 		if (typeof status !== 'number') {
@@ -1616,7 +1432,7 @@ const handleApproveResponseWithEdit: ActionHandler = (message, sender, sendRespo
 
 		try {
 			await applyEditedResponse(requestId, { status, headers, body });
-			delete pendingResponses[requestId];
+			delete bgState.pendingResponses[requestId];
 			pendingInterceptions.delete(requestId);
 			patchRequest(requestId, {
 				isWaiting: false,
@@ -1677,7 +1493,7 @@ const handleApproveInterception: ActionHandler = (message, sender, sendResponse)
 		if (gone) return gone;
 
 		pendingInterceptions.delete(requestId);
-		delete pendingResponses[requestId];
+		delete bgState.pendingResponses[requestId];
 		patchRequest(requestId, { isWaiting: false });
 		return { success: true };
 	})(message, sender, sendResponse);
@@ -1723,7 +1539,7 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 				editedAtRuntime: true,
 			});
 			pendingInterceptions.delete(requestId);
-			delete pendingResponses[requestId];
+			delete bgState.pendingResponses[requestId];
 			patchRequest(requestId, { isWaiting: false, editedAtRuntime: true });
 			return { success: true };
 		}
@@ -1746,7 +1562,7 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		);
 		if (gone) return gone;
 		pendingInterceptions.delete(requestId);
-		delete pendingResponses[requestId];
+		delete bgState.pendingResponses[requestId];
 		patchRequest(requestId, {
 			isWaiting: false,
 			editedAtRuntime: true,
@@ -1827,8 +1643,8 @@ const handleStartRecording: ActionHandler = (message, sender, sendResponse) => {
 			action: '__rrweb_start',
 			sessionId: id,
 			recordCanvas: msg.canvasCaptureEnabled ?? false,
-			maskTextSelector: livePrivacyConfig?.rrwebMaskTextSelector,
-			maskAllInputs: livePrivacyConfig?.rrwebMaskAllInputs,
+			maskTextSelector: bgState.livePrivacyConfig?.rrwebMaskTextSelector,
+			maskAllInputs: bgState.livePrivacyConfig?.rrwebMaskAllInputs,
 		});
 		return { ok: true, sessionId: id };
 	})(message, sender, sendResponse);
@@ -1857,7 +1673,7 @@ const handlePageDetected: ActionHandler = (message, sender, sendResponse) => {
 		// sessão (bloco abaixo) é independente e só ocorre quando há sessão.
 		// Também alimenta o cache `liveSnapshotByTab` pra hidratar a UI quando
 		// o usuário abrir o drawer depois (Sheet só monta children no open).
-		if (isDebugging && attachedTabId === tabId && msg.payload) {
+		if (bgState.isDebugging && bgState.attachedTabId === tabId && msg.payload) {
 			// Sub-projeto 3 — merge das techs emitidas pelo probe com o que já está
 			// acumulado para este host (do background pipeline da task 5).
 			if (msg.payload.techs && msg.payload.techs.length > 0) {
@@ -2044,8 +1860,8 @@ async function applyRedactionChangeToRecording(
 	previous: RedactionConfig | null,
 	current: RedactionConfig,
 ): Promise<void> {
-	if (attachedTabId === null) return;
-	const tabId = attachedTabId;
+	if (bgState.attachedTabId === null) return;
+	const tabId = bgState.attachedTabId;
 	const session = await recorder.getActiveByTab(tabId);
 	if (!session) return;
 	if (
@@ -2076,11 +1892,14 @@ const handleSetPrivacyConfig: ActionHandler = (message, sender, sendResponse) =>
 			(v): v is RedactionConfig => v != null && typeof v === 'object',
 			'config ausente',
 		);
-		const previous = livePrivacyConfig;
+		const previous = bgState.livePrivacyConfig;
 		await setPrivacyConfig(config);
 		await reloadPrivacyConfig();
-		if (livePrivacyConfig && !(previous && sameCaptureRedaction(previous, livePrivacyConfig))) {
-			await applyRedactionChangeToRecording(previous, livePrivacyConfig);
+		if (
+			bgState.livePrivacyConfig &&
+			!(previous && sameCaptureRedaction(previous, bgState.livePrivacyConfig))
+		) {
+			await applyRedactionChangeToRecording(previous, bgState.livePrivacyConfig);
 		}
 		return { ok: true };
 	})(message, sender, sendResponse);
@@ -2104,7 +1923,7 @@ const handleSetRecordingLive: ActionHandler = (message, sender, sendResponse) =>
 			if (existing) {
 				return { ok: true, sessionId: existing.id };
 			}
-			if (!isDebugging || attachedTabId !== targetTabId) {
+			if (!bgState.isDebugging || bgState.attachedTabId !== targetTabId) {
 				return {
 					ok: false,
 					error: 'Análise não está ativa nesta tab',
@@ -2164,7 +1983,7 @@ const handleAngularHttpTag: ActionHandler = (message, _sender, _sendResponse) =>
 	// 250ms da tag. Sem fallback: se nada casar, log de debug — não tagueamos
 	// uma request arbitrária.
 	const cutoff = tag.timestampHint - 250;
-	const candidates = Object.values(allRequests).filter(
+	const candidates = Object.values(bgState.allRequests).filter(
 		(req) =>
 			req.url === tag.url &&
 			req.method === tag.method &&
@@ -2263,11 +2082,11 @@ function sendDebuggerCommand<T = unknown>(
 	method: string,
 	params?: Record<string, unknown>,
 ): Promise<T> {
-	if (attachedTabId === null) {
+	if (bgState.attachedTabId === null) {
 		return Promise.reject(new Error('Nenhuma sessão de depuração ativa'));
 	}
 
-	const tabId = attachedTabId;
+	const tabId = bgState.attachedTabId;
 	return new Promise((resolve, reject) => {
 		const callback = (result?: unknown) => {
 			const lastError = chrome.runtime.lastError;
@@ -2324,7 +2143,7 @@ async function applyEditedResponse(
 	requestId: string,
 	edited: { status: number; headers: Record<string, string>; body: string },
 ): Promise<void> {
-	if (!attachedTabId) {
+	if (!bgState.attachedTabId) {
 		throw new Error('Nenhuma sessão de depuração ativa');
 	}
 	// `pendingInterceptions` guarda a resposta como o Chrome a recebeu;
@@ -2352,11 +2171,11 @@ async function applyResponseModifications(
 	requestId: string,
 	modifications: ResponseModifications,
 ): Promise<boolean> {
-	if (!attachedTabId) {
+	if (!bgState.attachedTabId) {
 		throw new Error('No active debugging session');
 	}
 
-	const pendingResponse = pendingResponses[requestId];
+	const pendingResponse = bgState.pendingResponses[requestId];
 	if (!pendingResponse) {
 		throw new Error('Response not found');
 	}
@@ -2456,504 +2275,19 @@ async function applyResponseModifications(
 	}
 }
 
-// Auto-start de gravação acoplado à interceptação (Bug 1).
-//
-// Encapsulado em função própria para permitir `return` cedo em caso de falha
-// parcial sem afetar o fluxo de `startDebugging` (que precisa retornar `true`
-// mesmo quando a gravação não inicia). O `return` aqui sai apenas desta
-// função, mantendo a interceptação ativa.
-//
-// No-fallback: se `Runtime.enable` ou `Log.enable` falham depois de
-// `startSession` ter sucesso, fazemos rollback da sessão (stopSession) para
-// não vazar uma sessão "fake-ativa" para a UI — sessão sem console/exceptions
-// é silenciosamente quebrada e violaria a regra de no-fallbacks.
-async function tryAutoStartRecording(tabId: number): Promise<boolean> {
-	const recordingDisabled = await getRecordingDisabled();
-	if (recordingDisabled) return false;
-	const tab = await chrome.tabs.get(tabId);
-	const sessionId = await recorder.startSession({
-		tabId,
-		initialUrl: tab.url ?? '',
-		userAgent: navigator.userAgent,
-		viewportSize: { w: tab.width ?? 0, h: tab.height ?? 0 },
-		// TODO(session): captura de canvas é decisão por-sessão e hoje
-		// não há UI para isso após a remoção do dialog. Follow-up: trazer
-		// opt-in via menu/settings se houver demanda.
-		canvasCaptureEnabled: false,
-	});
-	// Habilita Runtime/Log para captura de console/exceptions. Falha aqui
-	// significa debugger desanexado entre attach e enable — sessão recém-criada
-	// não capturaria console nenhum, então fazemos rollback antes de seguir.
-	try {
-		await chrome.debugger.sendCommand({ tabId }, 'Runtime.enable');
-		await chrome.debugger.sendCommand({ tabId }, 'Log.enable');
-	} catch (enableErr) {
-		console.warn('[session] Runtime/Log.enable falhou apos startSession; rollback:', enableErr);
-		try {
-			await recorder.stopSession(sessionId);
-		} catch (rollbackErr) {
-			console.warn('[session] rollback de stopSession falhou:', rollbackErr);
-		}
-		// Sai sem broadcast — UI nao vai mostrar "Gravando" indevidamente.
-		return false;
-	}
-	// Sinaliza probe e rrweb separadamente — antes uma falha em probe abortava
-	// rrweb e ainda retornava true, deixando a sessão sem detection sem trigger
-	// do fallback passivo em startDebugging (review issue #1).
-	let probeStarted = false;
-	try {
-		// Taps são instalados pelo probe incondicionalmente — ver C1.
-		await chrome.tabs.sendMessage(tabId, {
-			action: 'probeStartDetection',
-			reason: 'initial',
-		});
-		probeStarted = true;
-	} catch (err) {
-		console.warn(
-			'[session] probeStartDetection falhou em recording start (content script provavelmente nao injetado):',
-			err,
-		);
-	}
-	let rrwebStarted = false;
-	try {
-		await chrome.tabs.sendMessage(tabId, {
-			action: '__rrweb_start',
-			sessionId,
-			recordCanvas: false,
-			maskTextSelector: livePrivacyConfig?.rrwebMaskTextSelector,
-			maskAllInputs: livePrivacyConfig?.rrwebMaskAllInputs,
-		});
-		rrwebStarted = true;
-	} catch (err) {
-		console.warn('[session] __rrweb_start falhou em recording start:', err);
-	}
-	// Se NADA iniciou (provavelmente content scripts ausentes), rollback da
-	// sessão para nao travar UI em "Gravando" sem captura — e devolver false
-	// faz startDebugging cair no fallback passivo (probeStartDetection sem
-	// state taps), ainda dando ao usuário Live Insights via Page.frameNavigated.
-	if (!probeStarted && !rrwebStarted) {
-		try {
-			await recorder.stopSession(sessionId);
-		} catch (rollbackErr) {
-			console.warn('[session] rollback de stopSession falhou:', rollbackErr);
-		}
-		return false;
-	}
-	broadcastRecordingState({ tabId, active: true, sessionId });
-	return true;
-}
-
-// Start debugging
-async function startDebugging(specificTabId: number | null = null): Promise<boolean> {
-	// Um detach externo ainda pode estar encerrando a gravação anterior.
-	if (externalDetachCleanup) await externalDetachCleanup;
-	if (isDebugging) {
-		await stopDebugging();
-	}
-
-	// Get rules from storage
-	const result = (await chrome.storage.local.get(['rules'])) as { rules?: Rule[] };
-	rules = result.rules || [];
-
-	// Log the loaded rules (even if there are none)
-	console.log(`Loaded ${rules.length} rules for interception`);
-
-	// Use o tabId especificado ou tente encontrar uma aba ativa
-	let tabId = specificTabId;
-
-	if (!tabId) {
-		try {
-			// Primeiro, tentamos obter a aba ativa na janela atual
-			const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-			if (tabs.length > 0 && tabs[0].id) {
-				tabId = tabs[0].id;
-			} else {
-				// Se não encontrarmos, buscamos qualquer aba ativa
-				const allTabs = await chrome.tabs.query({ active: true });
-				if (allTabs.length > 0 && allTabs[0].id) {
-					tabId = allTabs[0].id;
-				} else {
-					throw new Error('Nenhuma aba ativa encontrada');
-				}
-			}
-		} catch (error) {
-			console.error('Erro ao obter aba ativa:', error);
-			throw new Error('Não foi possível determinar a aba para depuração');
-		}
-	}
-
-	if (!tabId) {
-		throw new Error('Não foi possível determinar a aba para depuração');
-	}
-
-	// Após falha persistente no auto-stop, conclui a gravação anterior antes
-	// de anexar. Nunca mistura os eventos de duas análises na mesma sessão.
-	const pendingStop = await getPendingRecordingStop(tabId);
-	if (pendingStop) {
-		const session = await recorder.getActiveByTab(tabId);
-		if (session?.id === pendingStop.id) {
-			await recorder.stopSession(session.id, pendingStop.endedAt);
-		}
-		await chrome.storage.local.remove(pendingStopKey(tabId));
-		broadcastRecordingState({ tabId, active: false, sessionId: pendingStop.id });
-	}
-
-	console.log(`Tentando anexar à aba ${tabId}`);
-
-	// Attach debugger to the tab
-	let attached = false;
-	try {
-		await chrome.debugger.attach({ tabId }, '1.3');
-		attached = true;
-		console.log(`Debugger attached to tab ${tabId}`);
-
-		// Reset do SessionMarker: nova sessão começa agora; "Página" zera até a
-		// próxima Page.frameNavigated do main frame.
-		sessionMarker = {
-			sessionStartedAt: Date.now(),
-			currentPageUrl: null,
-			currentPageNavigatedAt: null,
-		};
-		await persistSessionMarker();
-		broadcastSessionMarker();
-
-		// Habilita Network primeiro para que o requestId seja compartilhado com Fetch
-		// e a gente consiga casar timing real de início/fim com a requisição interceptada.
-		await chrome.debugger.sendCommand({ tabId }, 'Network.enable');
-		console.log('Network domain enabled for timing capture');
-
-		// Habilita Page domain para receber Page.frameNavigated do main frame e
-		// resetar a janela "Página atual" do NetworkMetricsBar a cada navegação.
-		// Falha aqui não bloqueia a interceptação — a UI apenas vê tab "Página"
-		// desabilitada (currentPageNavigatedAt continua null).
-		try {
-			await chrome.debugger.sendCommand({ tabId }, 'Page.enable');
-			console.log('Page domain enabled for navigation tracking');
-		} catch (error) {
-			console.error('Erro ao habilitar Page domain:', error);
-		}
-
-		// Enable Fetch domain for request interception.
-		// Dois stages são necessários:
-		// - Request: permite aplicar mocks com latência *antes* de a request sair para a rede,
-		//   fazendo o Chrome DevTools registrar o delay total na coluna "Time". Mocks sem
-		//   latência e requests normais são continuadas imediatamente neste stage.
-		// - Response: intercepta todas as respostas para captura, breakpoints e mocks sem latência.
-		await chrome.debugger.sendCommand({ tabId }, 'Fetch.enable', {
-			patterns: [
-				{ urlPattern: '*', requestStage: 'Request' },
-				{ urlPattern: '*', requestStage: 'Response' },
-			],
-		});
-		console.log('Fetch domain enabled for request+response interception');
-
-		// Set up event listeners for debugger events
-		chrome.debugger.onEvent.addListener(debuggerEventListener);
-
-		// Set global state
-		isDebugging = true;
-		attachedTabId = tabId;
-		pendingResponses = {};
-		// Phase 5/7: Maps de pendências dual-stage. Limpar aqui evita que entries
-		// órfãs de uma sessão anterior contaminem a nova (ex.: usuário fez stop
-		// com breakpoint pendente, reabriu — a UI continuaria mostrando aquela
-		// pending mesmo que o CDP já tenha liberado a request no detach).
-		pendingInterceptions.clear();
-		requestStageEffects.clear();
-		timingTracker.reset();
-		recommendationEngine.reset();
-		// Live Insights: nova sessão = snapshot zerado. Detections/recomendações
-		// passam a acumular por host até o próximo startDebugging.
-		clearLiveSnapshot(tabId);
-
-		// Garante que probe-main / probe-bridge / rrweb-recorder estão injetados
-		// na tab. Necessário porque tabs criadas antes da extensão instalar/atualizar
-		// não recebem auto-injection do manifest — sem isso, sendMessage abaixo
-		// falha e a sessão de gravação nasce zumbi (sem rrweb events).
-		// Não-fatal: se a tab está em URL proibida (chrome://) ou foi fechada,
-		// logamos e seguimos — tryAutoStartRecording fará seu próprio rollback.
-		try {
-			await ensureContentScriptsInjected(tabId);
-		} catch (err) {
-			console.warn('[session] ensureContentScriptsInjected falhou:', err);
-		}
-
-		// --- Acoplamento gravação ↔ interceptação (Bug 1) ---
-		// Default: ao iniciar interceptação, iniciamos uma sessão de gravação.
-		// Usuário pode desligar via switch "Gravação" da SiteHeader, que persiste
-		// `recordingDisabled=true` em chrome.storage.local.
-		// Falhas aqui são logadas e ignoradas — a interceptação continua mesmo se
-		// gravação não puder começar (ex.: storage corrompido, content script
-		// ausente para probe/rrweb).
-		let recordingStarted = false;
-		try {
-			recordingStarted = await tryAutoStartRecording(tabId);
-		} catch (err) {
-			// Não-fatal: interceptação continua mesmo se gravação falha (ex.: aba
-			// sem permissão de probe). Erro é logado para depuração.
-			console.warn('[session] auto-start de gravação falhou:', err);
-		}
-
-		// Modo passivo (Bug 4): se gravação NÃO auto-iniciou, ainda queremos
-		// rodar smart detection per-URL para alimentar Live Insights com
-		// contexto de fase e mostrar framework/libs ao usuário em tempo real.
-		// Taps são instalados pelo probe incondicionalmente — ver C1.
-		if (!recordingStarted) {
-			try {
-				await chrome.tabs.sendMessage(tabId, {
-					action: 'probeStartDetection',
-					reason: 'initial',
-				});
-			} catch (err) {
-				const msg = String(err);
-				if (
-					!msg.includes('Could not establish connection') &&
-					!msg.includes('The tab was closed') &&
-					!msg.includes('No tab with id')
-				) {
-					console.warn('[session] probeStartDetection passivo falhou:', err);
-				}
-			}
-		}
-
-		console.log('Debugging started successfully');
-		return true;
-	} catch (error) {
-		console.error('Error attaching debugger:', error);
-		if (attached && tabId !== null) {
-			try {
-				await stopRecordingForTab(tabId);
-			} catch (stopErr) {
-				console.warn('[session] auto-stop após falha no start falhou:', stopErr);
-			}
-			try {
-				await chrome.debugger.detach({ tabId });
-			} catch (detachError) {
-				if (!isDebuggerDetachedError(detachError)) {
-					console.warn('Falha ao desanexar debugger após erro no start:', detachError);
-				}
-			}
-			cleanupLocalSessionState();
-		}
-		throw error;
-	}
-}
-
-let externalDetachCleanup: Promise<void> | null = null;
-// Fora do IndexedDB para sobreviver à falha do próprio banco e à reciclagem
-// do worker. Nenhum evento ou conteúdo da sessão vai para storage.local.
-const pendingStopKey = (tabId: number) => `pendingRecordingStop:${tabId}`;
-
-async function getPendingRecordingStop(tabId: number) {
-	const key = pendingStopKey(tabId);
-	const value = (await chrome.storage.local.get([key]))[key];
-	if (value === undefined) return null;
-	if (
-		!value ||
-		typeof value !== 'object' ||
-		!('id' in value) ||
-		typeof value.id !== 'string' ||
-		!('endedAt' in value) ||
-		typeof value.endedAt !== 'number'
-	) {
-		throw new Error(`Invalid pending recording stop for tab ${tabId}`);
-	}
-	return { id: value.id, endedAt: value.endedAt };
-}
-
-function isDebuggerDetachedError(error: unknown): boolean {
-	const message = getErrorMessage(error).toLowerCase();
-	return (
-		message.includes('debugger is not attached') ||
-		message.includes('not attached to the tab') ||
-		message.includes('no tab with id') ||
-		message.includes('the tab was closed')
-	);
-}
-
-// Desliga as fontes de eventos de uma gravação: console/exceções via CDP, rrweb e
-// probe na página. Cada passo é independente — a aba pode ter fechado e o debugger
-// pode ter sido desanexado por outro caminho.
-async function stopCaptureInTab(tabId: number): Promise<void> {
-	try {
-		await chrome.debugger.sendCommand({ tabId }, 'Runtime.disable');
-		await chrome.debugger.sendCommand({ tabId }, 'Log.disable');
-	} catch {
-		// Debugger já desanexado.
-	}
-	for (const action of ['__rrweb_stop', 'probeIdle']) {
-		try {
-			await chrome.tabs.sendMessage(tabId, { action });
-		} catch {
-			// Aba já fechada.
-		}
-	}
-}
-
-// Encerra qualquer sessão de gravação ativa associada à tab. Usado tanto pelo
-// stopDebugging (com debugger ainda anexado) quanto pelo detach externo.
-// stopSession é idempotente; se a sessão já foi parada (usuário clicou
-// "Parar Gravação" sozinho — fluxo legado), o segundo call no-op.
-async function stopRecordingForTab(tabId: number): Promise<void> {
-	const activeSession = await recorder.getActiveByTab(tabId);
-	if (!activeSession) return;
-	await stopCaptureInTab(tabId);
-	const endedAt = Date.now();
-	try {
-		await recorder.stopSession(activeSession.id, endedAt);
-	} catch (error) {
-		// O recorder mantém os eventos em cache se o commit falhar. Repetir o
-		// stop idempotente na mesma fila preserva também os eventos sem flush.
-		console.warn(`[session] Repetindo encerramento de ${activeSession.id}:`, error);
-		try {
-			await recorder.stopSession(activeSession.id, endedAt);
-		} catch (retryError) {
-			await chrome.storage.local.set({
-				[pendingStopKey(tabId)]: { id: activeSession.id, endedAt },
-			});
-			throw retryError;
-		}
-	}
-	broadcastRecordingState({ tabId, active: false, sessionId: activeSession.id });
-}
-
-// Reset puro do estado em memória da sessão. Não emite comandos CDP: pode ser
-// chamado depois de um detach externo ou de uma falha no meio do stop.
-function cleanupLocalSessionState(): void {
-	chrome.debugger.onEvent.removeListener(debuggerEventListener);
-	isDebugging = false;
-	attachedTabId = null;
-	pendingResponses = {};
-	// Phase 5/7: limpa as filas dual-stage no detach. O loop de release do
-	// stopDebugging já chamou `continueRequest` em cada entry; no detach
-	// externo o próprio Chrome retoma as requests pausadas.
-	pendingInterceptions.clear();
-	requestStageEffects.clear();
-	// Cancela timers pendentes — qualquer patchRequest após detach cairia em
-	// allRequests undefined.
-	for (const t of pendingTimingTimers.values()) clearTimeout(t);
-	pendingTimingTimers.clear();
-	pendingTimingPatches.clear();
-	timingTracker.reset();
-	allRequests = {};
-}
-
-// Stop debugging
-async function stopDebugging(): Promise<boolean> {
-	if (!isDebugging || attachedTabId === null) {
-		if (externalDetachCleanup) await externalDetachCleanup;
-		console.log('Not currently debugging');
-		return true;
-	}
-
-	const tabId = attachedTabId;
-	let stopError: unknown = null;
-
-	try {
-		// Continue any pending requests before disabling. Cobrimos os dois Maps:
-		// `pendingResponses` (response-stage breakpoints legados + entradas
-		// duplicadas da fila unificada) e `pendingInterceptions` (request-stage
-		// breakpoints — não duplicados em `pendingResponses`). Union via Set evita
-		// double-continue do mesmo requestId.
-		const pendingRequestIds = new Set<string>([
-			...Object.keys(pendingResponses),
-			...pendingInterceptions.keys(),
-		]);
-		for (const requestId of pendingRequestIds) {
-			try {
-				await releasePending(requestId);
-				console.log(`Continued pending request ${requestId} before stopping`);
-			} catch (error) {
-				if (isDebuggerDetachedError(error)) {
-					console.log(`Request ${requestId} já não estava pausada (debugger detached)`);
-				} else {
-					console.error(`Error continuing request ${requestId}:`, error);
-				}
-			}
-			// A UI precisa parar de mostrar a request como pendente antes de
-			// `cleanupLocalSessionState` zerar `allRequests`.
-			try {
-				await patchRequest(requestId, pendingUpdatesOnStop(requestId));
-			} catch (patchError) {
-				console.warn(
-					`[interception] falha ao marcar ${requestId} como não pendente no stop:`,
-					patchError,
-				);
-			}
-		}
-
-		// Disable Fetch domain
-		await chrome.debugger.sendCommand({ tabId }, 'Fetch.disable');
-		console.log('Fetch domain disabled');
-
-		// Disable Page domain (não bloqueia se já estava desabilitado).
-		try {
-			await chrome.debugger.sendCommand({ tabId }, 'Page.disable');
-		} catch (error) {
-			if (!isDebuggerDetachedError(error)) {
-				console.error('Erro ao desabilitar Page domain:', error);
-			}
-		}
-
-		// Disable network tracking
-		await chrome.debugger.sendCommand({ tabId }, 'Network.disable');
-		console.log('Network tracking disabled');
-	} catch (error) {
-		if (isDebuggerDetachedError(error)) {
-			console.log('Debugger já estava desanexado ao parar:', getErrorMessage(error));
-		} else {
-			stopError = error;
-			console.error('Error stopping debugging:', error);
-		}
-	} finally {
-		// --- Acoplamento gravação ↔ interceptação (Bug 1) ---
-		// Encerra qualquer sessão ativa associada à tab antes de detacharmos,
-		// mesmo quando um comando CDP falhou no try acima.
-		try {
-			await stopRecordingForTab(tabId);
-		} catch (err) {
-			if (stopError === null) stopError = err;
-			console.error('[session] auto-stop de gravação falhou:', err);
-		}
-
-		// Marca flags antes do detach para que o onDetach disparado pelo nosso
-		// próprio detach não dispare o cleanup externo em duplicidade.
-		isDebugging = false;
-		attachedTabId = null;
-
-		try {
-			await chrome.debugger.detach({ tabId });
-			console.log(`Debugger detached from tab ${tabId}`);
-		} catch (error) {
-			if (isDebuggerDetachedError(error)) {
-				console.log('Debugger já estava desanexado:', getErrorMessage(error));
-			} else {
-				if (stopError === null) stopError = error;
-				console.error('Error detaching debugger:', error);
-			}
-		}
-
-		cleanupLocalSessionState();
-	}
-
-	if (stopError !== null) throw stopError;
-	console.log('Debugging stopped successfully');
-	return true;
-}
-
 function debuggerEventListener(
 	debuggeeId: chrome.debugger.Debuggee,
 	message: string,
 	params: any,
 ): void {
-	if (debuggeeId.tabId !== attachedTabId) return;
+	if (debuggeeId.tabId !== bgState.attachedTabId) return;
 
 	if (message === 'Page.frameNavigated') {
 		const frame = params?.frame;
 		// Filtra: só main frame (parentId == null). Iframes têm parentId.
 		if (frame && frame.parentId == null && typeof frame.url === 'string') {
-			sessionMarker = {
-				...sessionMarker,
+			bgState.sessionMarker = {
+				...bgState.sessionMarker,
 				currentPageUrl: frame.url,
 				currentPageNavigatedAt: Date.now(),
 			};
@@ -2980,7 +2314,7 @@ function debuggerEventListener(
 				requestStageEffects.delete(failedFetchRequestId);
 				if (
 					pendingInterceptions.has(failedFetchRequestId) ||
-					Object.hasOwn(pendingResponses, failedFetchRequestId)
+					Object.hasOwn(bgState.pendingResponses, failedFetchRequestId)
 				) {
 					dropDeadPending(failedFetchRequestId);
 				}
@@ -3213,7 +2547,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 	// nem emissão de NetworkEvent — captura zero. networkId fica órfão no tracker
 	// (descartamos para liberar memória). Sem fallback: se continueRequest falhar,
 	// erro propaga normalmente.
-	if (applyPrivacyGate(url, livePrivacyConfig)) {
+	if (applyPrivacyGate(url, bgState.livePrivacyConfig)) {
 		timingTracker.discardByNetworkId(networkId);
 		await continueRequest(requestId);
 		return;
@@ -3241,7 +2575,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 	if (!isResponseStage) {
 		// O CDP não expõe o conteúdo de uploads de arquivo: sem corpo, matcher de
 		// body não casa. Avisa para que a regra "ignorada" tenha explicação.
-		if (request.hasPostData && postData === undefined && rulesNeedBody(rules, 'request')) {
+		if (request.hasPostData && postData === undefined && rulesNeedBody(bgState.rules, 'request')) {
 			console.warn(
 				`Corpo da request ${requestId} indisponível no CDP — regras com matcher de body não casam: ${url}`,
 			);
@@ -3250,7 +2584,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 		// `findMatchingRulesChain` retorna a chain ordenada de regras stage='request'
 		// que casam; `processStageChain` achata em `PlannedAction[]` cortando no
 		// primeiro terminal; `executeChain` itera o plan executando cada applier.
-		const requestStageChain = findMatchingRulesChain(rules, 'request', {
+		const requestStageChain = findMatchingRulesChain(bgState.rules, 'request', {
 			url,
 			method,
 			headers: requestHeaders,
@@ -3442,10 +2776,12 @@ async function handleRequestPaused(params: any): Promise<void> {
 
 	// Regras com matcher de body só podem ser avaliadas depois da captura.
 	let captured =
-		!bodyUnavailableReason && rulesNeedBody(rules, 'response') ? await captureBody() : undefined;
+		!bodyUnavailableReason && rulesNeedBody(bgState.rules, 'response')
+			? await captureBody()
+			: undefined;
 
 	const { actions: plan } = processStageChain(
-		findMatchingRulesChain(rules, 'response', {
+		findMatchingRulesChain(bgState.rules, 'response', {
 			url,
 			method,
 			headers: requestHeaders,
@@ -3582,8 +2918,8 @@ async function handleRequestPaused(params: any): Promise<void> {
 	// servidor). Respostas alteradas por regra são puladas pra evitar recomendar
 	// sobre payload sintético. Hits são broadcast como liveRecommendation e
 	// persistidos quando há sessão ativa.
-	if (attachedTabId !== null) {
-		await runRecommendationsForResponse(attachedTabId, networkId, requestId, record);
+	if (bgState.attachedTabId !== null) {
+		await runRecommendationsForResponse(bgState.attachedTabId, networkId, requestId, record);
 	}
 }
 
@@ -3657,8 +2993,8 @@ async function handleNetworkFailure(
 // primeiro await, então o evento nunca vê o conteúdo original.
 async function recordCapture(requestId: string, record: InterceptedResponse): Promise<void> {
 	const persisted = persistRequest(requestId, record);
-	if (attachedTabId !== null) {
-		emitNetworkEventForSession(attachedTabId, requestId, record).catch((err) => {
+	if (bgState.attachedTabId !== null) {
+		emitNetworkEventForSession(bgState.attachedTabId, requestId, record).catch((err) => {
 			console.warn(`[session] emitNetworkEventForSession falhou para ${requestId}:`, err);
 		});
 	}
@@ -3668,9 +3004,9 @@ async function recordCapture(requestId: string, record: InterceptedResponse): Pr
 // Sub-projeto 3 — pipeline: extrai signals da response e atualiza techs do host.
 // O tráfego vem da aba anexada — é nela que os sinais são contabilizados.
 function ingestInsightsFor(record: InterceptedResponse): void {
-	if (attachedTabId === null) return;
+	if (bgState.attachedTabId === null) return;
 	try {
-		ingestBgSignalsForRequest(attachedTabId, record);
+		ingestBgSignalsForRequest(bgState.attachedTabId, record);
 	} catch (err) {
 		console.warn('[live-insights] falha em ingestBgSignalsForRequest:', err);
 	}
@@ -3745,7 +3081,7 @@ async function runResponseChain(plan: PlannedAction[], input: ResponseChainInput
 	ingestInsightsFor(record);
 
 	for (const entry of breakpoints) {
-		pendingResponses[requestId] = record;
+		bgState.pendingResponses[requestId] = record;
 		publishPendingInterception(entry);
 		chrome.runtime
 			.sendMessage({
@@ -3771,108 +3107,14 @@ async function continueRequest(requestId: string): Promise<void> {
 	console.log(`Continued request ${requestId}`);
 }
 
-// Garante que o offscreen document está vivo. O service worker MV3 não tem
-// `document` nem pode usar `new Function` (CSP), por isso o transform
-// avançado (JS) é executado num iframe sandbox hospedado dentro de um
-// offscreen document. Esta função é idempotente — se o documento já existe,
-// não cria de novo.
-const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
-let offscreenReady: Promise<void> | null = null;
-
-// Uma única verificação/criação em voo, compartilhada por todas as chamadas:
-// `hasDocument()` já responde true enquanto a página ainda carrega, e a mensagem
-// enviada antes de o listener dela existir se perderia.
-function ensureOffscreenDocument(): Promise<void> {
-	offscreenReady ??= createOffscreenDocumentIfMissing().finally(() => {
-		offscreenReady = null;
-	});
-	return offscreenReady;
-}
-
-async function createOffscreenDocumentIfMissing(): Promise<void> {
-	const offscreenApi = (
-		chrome as unknown as {
-			offscreen?: {
-				hasDocument?: () => Promise<boolean>;
-				createDocument: (options: {
-					url: string;
-					reasons: string[];
-					justification: string;
-				}) => Promise<void>;
-				closeDocument?: () => Promise<void>;
-			};
-		}
-	).offscreen;
-	if (!offscreenApi || typeof offscreenApi.createDocument !== 'function') {
-		throw new Error(
-			'chrome.offscreen API indisponível — Transform avançado requer Chrome 109+ com permissão "offscreen".',
-		);
-	}
-	if (offscreenApi.hasDocument && (await offscreenApi.hasDocument())) {
-		return;
-	}
-	await offscreenApi.createDocument({
-		url: OFFSCREEN_DOCUMENT_PATH,
-		reasons: ['DOM_PARSER'],
-		justification:
-			'Executar JavaScript do usuário em sandbox isolado para regras de Transform avançadas (US-017).',
-	});
-}
-
-async function runAdvancedTransformInOffscreen(
-	script: string,
-	parsedResponse: unknown,
-	timeoutMs = 5000,
-): Promise<AdvancedTransformResult> {
-	await ensureOffscreenDocument();
-	const id = `adv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-	const reply = (await chrome.runtime.sendMessage({
-		target: 'offscreen',
-		action: 'runAdvancedTransform',
-		id,
-		script,
-		response: parsedResponse,
-		timeoutMs,
-	})) as AdvancedTransformResult | undefined;
-	if (!reply || typeof reply !== 'object') {
-		return { ok: false, error: 'Offscreen não retornou resposta para runAdvancedTransform' };
-	}
-	return reply;
-}
-
-// Handle debugger detached event
-chrome.debugger.onDetach.addListener((debuggeeId: chrome.debugger.Debuggee, reason: string) => {
-	const tabId = attachedTabId;
-	if (tabId === null || debuggeeId.tabId !== tabId) return;
-	console.log(`Debugger detached: ${reason}`);
-	isDebugging = false;
-	attachedTabId = null;
-	// Detach externo (usuário fechou a aba, cancelou a infobar, crash) não
-	// passa pelo stopDebugging: precisamos encerrar a gravação e limpar o
-	// estado local aqui para não deixar sessão zumbi/Maps órfãos.
-	const cleanup = (async () => {
-		for (const requestId of new Set([
-			...Object.keys(pendingResponses),
-			...pendingInterceptions.keys(),
-		])) {
-			await patchRequest(requestId, pendingUpdatesOnStop(requestId));
-		}
-		try {
-			await stopRecordingForTab(tabId);
-		} catch (err) {
-			console.warn('[session] auto-stop de gravação após detach falhou:', err);
-		}
-		cleanupLocalSessionState();
-	})();
-	externalDetachCleanup = cleanup;
-	void cleanup.finally(() => {
-		if (externalDetachCleanup === cleanup) externalDetachCleanup = null;
-	});
+configureDebugLifecycle({
+	debuggerEventListener,
+	releasePending,
+	pendingUpdatesOnStop,
+	resetTimingTracker: () => timingTracker.reset(),
+	resetRecommendations: () => recommendationEngine.reset(),
+	clearLiveSnapshot,
 });
 
-// --- helpers de teste (não usar em produção) ---
-export const _testStartDebugging = startDebugging;
-export const _testStopDebugging = stopDebugging;
-export const _testPersistRequest = persistRequest;
-export const _testPatchRequest = patchRequest;
-export const _testPendingRequestModifiedSize = () => requestStageEffects.size;
+// Handle debugger detached event
+chrome.debugger.onDetach.addListener(handleExternalDebuggerDetach);

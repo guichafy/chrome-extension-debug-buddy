@@ -179,6 +179,7 @@ export async function bootBackground(options: {
 	responders['Fetch.getResponseBody'] = () => ({ body: base64('{"real":1}'), base64Encoded: true });
 
 	const background = await import('@/entrypoints/background');
+	const { startDebugging, stopDebugging } = await import('@/entrypoints/debugLifecycle');
 	const { recorder } = await import('@/lib/session/recorder');
 
 	/** Envia uma mensagem da UI e devolve a resposta do handler. */
@@ -226,13 +227,15 @@ export async function bootBackground(options: {
 	}
 
 	if (options.start !== false) {
-		await background._testStartDebugging(tabId);
+		await startDebugging(tabId);
 		await settle();
 	}
 
 	return {
 		tabId,
 		background,
+		startDebugging,
+		stopDebugging,
 		recorder,
 		data,
 		commands,
