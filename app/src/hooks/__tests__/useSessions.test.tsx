@@ -30,6 +30,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	vi.useRealTimers();
 	await sessionStore.clear();
 });
 
@@ -57,5 +58,22 @@ describe('useSessions', () => {
 		});
 		expect(sendMessageMock).toHaveBeenCalledWith({ action: 'deleteSession', sessionId: 'a' });
 		await waitFor(() => expect(result.current.sessions).toHaveLength(0));
+	});
+
+	it('unmount limpa o interval de polling de sessões', async () => {
+		vi.useFakeTimers();
+		// Isola o intervalo do hook dos timers internos do fake-indexeddb.
+		const listSpy = vi.spyOn(sessionStore, 'list').mockResolvedValue([]);
+		const { unmount } = renderHook(() => useSessions());
+		await act(async () => {
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(vi.getTimerCount()).toBe(1);
+
+		unmount();
+
+		expect(vi.getTimerCount()).toBe(0);
+		listSpy.mockRestore();
 	});
 });
