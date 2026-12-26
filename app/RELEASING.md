@@ -28,7 +28,7 @@ If the commits since the last tag include only no-release types, the workflow ex
 ### 2. What the Release workflow does
 
 1. Check out the full history and run `npm ci`. The PR already covered lint, types, unit tests, E2E, packaging, Semgrep and applicable performance tests.
-2. Run `npx semantic-release`. The commit analyzer calculates the version from tags and Conventional Commits. When no version is due, the workflow exits before building or installing Chromium.
+2. Run `npm run release` (`scripts/run-release.mjs`, powered by `@semantic-release/core`). The commit analyzer calculates the version from tags and Conventional Commits. When no version is due, the workflow exits before building or installing Chromium.
 3. The exec plugin runs `scripts/prepare-release.sh` in the runner. It stamps the package, lockfile and manifest, builds once, validates MV3, creates the ZIP and runs the Playwright tests marked `@release` for visual evidence. A failed preparation prevents tagging.
 4. The tag points to the original commit on `main`. The GitHub plugin publishes the notes, ZIP and evidence PNGs. Release notes live on GitHub. The checked-in changelog is historical.
 
@@ -120,6 +120,7 @@ It exits 0 on success (even with warnings) and 1 on errors. **Why custom?** Mozi
 | `.github/workflows/publish-cws.yml` | Manual upload to Chrome Web Store |
 | `.github/workflows/ci.yml` | Lint/typecheck/build/lint:ext/test on PRs |
 | `app/.releaserc.json` | semantic-release config |
+| `app/scripts/run-release.mjs` | Direct `@semantic-release/core` runner (avoids `@semantic-release/npm`) |
 | `app/scripts/sync-manifest-version.mjs` | Mirrors package.json version into manifest.json |
 | `app/scripts/validate-extension.mjs` | Chrome MV3 manifest validator |
 | `app/scripts/publish-cws.mjs` | Build + ZIP + upload pipeline |
