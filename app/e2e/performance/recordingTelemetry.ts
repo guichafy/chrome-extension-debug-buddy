@@ -43,12 +43,9 @@ export async function installRecordingTelemetry(worker: Worker) {
 			console[level] = (...args: unknown[]) => {
 				const message = args.map(String).join(' ');
 				telemetry.diagnostics.push(message);
-				if (
-					/flush|persist|indexeddb|transa[çc][aã]o|salvar|addEvent.*falhou|patchNetwork.*falhou|auto-stop.*falhou/i.test(
-						message,
-					)
-				)
-					telemetry.errors.push(message);
+				// Qualquer console.error do service worker é fatal — não depende
+				// de vocabulário/regex de mensagem.
+				if (level === 'error') telemetry.errors.push(message);
 				original.apply(console, args);
 			};
 		}
@@ -176,7 +173,7 @@ export function summarizeRecordingTelemetry(telemetry: RecordingTelemetry) {
 	);
 }
 
-/** CDP separado do debugger da extensão; não coleta heap snapshot nem força GC. */
+/** CDP separado do debugger da extensão; não coleta heap snapshot. */
 export async function createRecordingSampler(
 	context: BrowserContext,
 	target: import('@playwright/test').Page,
@@ -185,6 +182,7 @@ export async function createRecordingSampler(
 ) {
 	const pageSession = await context.newCDPSession(target);
 	await pageSession.send('Performance.enable');
+	await pageSession.send('HeapProfiler.enable');
 	const router = await context.newCDPSession(ui);
 	const targets = await router.send('Target.getTargets');
 	const workerTarget = targets.targetInfos.find(
@@ -196,12 +194,15 @@ export async function createRecordingSampler(
 		flatten: false,
 	});
 	let nextId = 0;
-	async function workerHeap() {
+	async function workerCommand<T = unknown>(
+		method: string,
+		params?: Record<string, unknown>,
+	): Promise<T> {
 		const id = ++nextId;
-		return new Promise<unknown>((resolve, reject) => {
+		return new Promise<T>((resolve, reject) => {
 			const timeout = setTimeout(() => {
 				router.off('Target.receivedMessageFromTarget', onMessage);
-				reject(new Error('Timeout de Runtime.getHeapUsage do service worker'));
+				reject(new Error(`Timeout de ${method} do service worker`));
 			}, 5_000);
 			const onMessage = (event: { sessionId: string; message: string }) => {
 				if (event.sessionId !== attached.sessionId) return;
@@ -210,13 +211,17 @@ export async function createRecordingSampler(
 				clearTimeout(timeout);
 				router.off('Target.receivedMessageFromTarget', onMessage);
 				if (response.error) reject(new Error(JSON.stringify(response.error)));
-				else resolve(response.result);
+				else resolve(response.result as T);
 			};
 			router.on('Target.receivedMessageFromTarget', onMessage);
 			void router
 				.send('Target.sendMessageToTarget', {
 					sessionId: attached.sessionId,
-					message: JSON.stringify({ id, method: 'Runtime.getHeapUsage' }),
+					message: JSON.stringify({
+						id,
+						method,
+						...(params !== undefined ? { params } : {}),
+					}),
 				})
 				.catch((error) => {
 					clearTimeout(timeout);
@@ -225,28 +230,39 @@ export async function createRecordingSampler(
 				});
 		});
 	}
+	await workerCommand('HeapProfiler.enable');
+	const sample = async (label: string) => {
+		const [performance, heap, dom, serviceWorkerHeap, storage] = await Promise.all([
+			pageSession.send('Performance.getMetrics'),
+			pageSession.send('Runtime.getHeapUsage'),
+			pageSession.send('Memory.getDOMCounters'),
+			workerCommand('Runtime.getHeapUsage'),
+			ui.evaluate(() => navigator.storage.estimate()),
+		]);
+		return {
+			label,
+			at: Date.now(),
+			target: {
+				performance: Object.fromEntries(
+					performance.metrics.map((metric) => [metric.name, metric.value]),
+				),
+				heap,
+				dom,
+			},
+			serviceWorkerHeap,
+			storage,
+		};
+	};
 	return {
-		sample: async (label: string) => {
-			const [performance, heap, dom, serviceWorkerHeap, storage] = await Promise.all([
-				pageSession.send('Performance.getMetrics'),
-				pageSession.send('Runtime.getHeapUsage'),
-				pageSession.send('Memory.getDOMCounters'),
-				workerHeap(),
-				ui.evaluate(() => navigator.storage.estimate()),
+		sample,
+		// Força GC no target e no service worker antes de ler o heap — usado
+		// para detectar retenção real entre ciclos, não lixo ainda não coletado.
+		sampleAfterGc: async (label: string) => {
+			await Promise.all([
+				pageSession.send('HeapProfiler.collectGarbage'),
+				workerCommand('HeapProfiler.collectGarbage'),
 			]);
-			return {
-				label,
-				at: Date.now(),
-				target: {
-					performance: Object.fromEntries(
-						performance.metrics.map((metric) => [metric.name, metric.value]),
-					),
-					heap,
-					dom,
-				},
-				serviceWorkerHeap,
-				storage,
-			};
+			return sample(label);
 		},
 		close: async () => {
 			await router.send('Target.detachFromTarget', { sessionId: attached.sessionId });

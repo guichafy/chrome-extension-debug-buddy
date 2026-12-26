@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { type ChromeEventMock, createChromeEventMock } from '@/test/chromeEventMock';
 import type { Rule } from '@/types/rules';
 import { useRules } from '../useRules';
 
@@ -16,16 +17,17 @@ function makeRule(id: string): Rule {
 	};
 }
 
+let storageOnChanged: ChromeEventMock<[Record<string, chrome.storage.StorageChange>, string]>;
+
+beforeEach(() => {
+	storageOnChanged = createChromeEventMock();
+	(chrome.storage as unknown as { onChanged: unknown }).onChanged = storageOnChanged;
+});
+
 describe('useRules — chrome.storage.onChanged subscription', () => {
 	test('atualiza state quando rules muda em chrome.storage.local', async () => {
 		const initialRules: any[] = [];
 		(chrome.storage.local.get as any).mockResolvedValue({ rules: initialRules });
-
-		const listeners: Array<(c: Record<string, chrome.storage.StorageChange>, ns: string) => void> =
-			[];
-		(chrome.storage.onChanged.addListener as any).mockImplementation((fn: any) => {
-			listeners.push(fn);
-		});
 
 		const { result } = renderHook(() => useRules());
 		await waitFor(() => expect(result.current.loading).toBe(false));
@@ -45,12 +47,21 @@ describe('useRules — chrome.storage.onChanged subscription', () => {
 		];
 
 		act(() => {
-			for (const fn of listeners) {
-				fn({ rules: { newValue: newRules, oldValue: undefined } as any }, 'local');
-			}
+			storageOnChanged.emit({ rules: { newValue: newRules, oldValue: undefined } as any }, 'local');
 		});
 
 		expect(result.current.rules).toEqual(newRules);
+	});
+
+	test('unmount remove o listener de chrome.storage.onChanged', async () => {
+		(chrome.storage.local.get as any).mockResolvedValue({ rules: [] });
+
+		const { unmount } = renderHook(() => useRules());
+		await waitFor(() => expect(storageOnChanged.listenerCount()).toBe(1));
+
+		unmount();
+
+		expect(storageOnChanged.listenerCount()).toBe(0);
 	});
 });
 

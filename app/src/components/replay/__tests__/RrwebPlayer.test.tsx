@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react';
 import { createRef } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RrwebPlayer, type RrwebPlayerHandle } from '../RrwebPlayer';
 import type { RrwebEvent } from '@/lib/session/types';
 
@@ -27,6 +27,15 @@ const minimalEvents: RrwebEvent[] = [
 	{ type: 4, timestamp: 0, data: { href: 'https://example/', width: 1024, height: 768 } },
 	{ type: 2, timestamp: 1, data: { node: {}, initialOffset: { left: 0, top: 0 } } },
 ];
+
+beforeEach(() => {
+	playerMock.goto.mockClear();
+	playerMock.getCurrentTime.mockClear();
+	playerMock.play.mockClear();
+	playerMock.pause.mockClear();
+	playerMock.addEventListener.mockClear();
+	playerMock.$destroy.mockClear();
+});
 
 describe('RrwebPlayer', () => {
 	it('monta sem crash com >=2 eventos', () => {
@@ -67,5 +76,54 @@ describe('RrwebPlayer', () => {
 		expect(handler).toBeDefined();
 		handler?.({ payload: 750 });
 		expect(onTimeUpdate).toHaveBeenCalledWith(750);
+	});
+
+	it('unmount destrói o player e limpa o host', () => {
+		const { container, unmount } = render(
+			<RrwebPlayer events={minimalEvents} width={640} height={360} />,
+		);
+		const host = container.querySelector('.rrweb-player-host');
+		expect(playerMock.$destroy).not.toHaveBeenCalled();
+
+		unmount();
+
+		expect(playerMock.$destroy).toHaveBeenCalledTimes(1);
+		expect(host?.innerHTML).toBe('');
+	});
+
+	it('resize acima do threshold destrói o player anterior antes de recriar', async () => {
+		const RrwebPlayerLib = (await import('rrweb-player')).default as unknown as ReturnType<
+			typeof vi.fn
+		>;
+		RrwebPlayerLib.mockClear();
+		const { rerender } = render(<RrwebPlayer events={minimalEvents} width={640} height={360} />);
+		expect(RrwebPlayerLib).toHaveBeenCalledTimes(1);
+
+		rerender(<RrwebPlayer events={minimalEvents} width={800} height={450} />);
+
+		expect(playerMock.$destroy).toHaveBeenCalledTimes(1);
+		expect(RrwebPlayerLib).toHaveBeenCalledTimes(2);
+	});
+
+	it('unmount desconecta o ResizeObserver e remove o listener de resize', () => {
+		const disconnect = vi.fn();
+		const OriginalResizeObserver = globalThis.ResizeObserver;
+		globalThis.ResizeObserver = class {
+			observe = vi.fn();
+			unobserve = vi.fn();
+			disconnect = disconnect;
+		} as unknown as typeof ResizeObserver;
+		const removeEventListenerSpy = vi.spyOn(window, 'removeEventListener');
+		try {
+			const { unmount } = render(<RrwebPlayer events={minimalEvents} />);
+
+			unmount();
+
+			expect(disconnect).toHaveBeenCalledTimes(1);
+			expect(removeEventListenerSpy).toHaveBeenCalledWith('resize', expect.any(Function));
+		} finally {
+			globalThis.ResizeObserver = OriginalResizeObserver;
+			removeEventListenerSpy.mockRestore();
+		}
 	});
 });

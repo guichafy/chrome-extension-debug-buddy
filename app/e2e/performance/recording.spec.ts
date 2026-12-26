@@ -1,4 +1,5 @@
 import { performanceEnvironment } from './environment';
+import { stopTracingSafely } from './measurements';
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type Page, type TestInfo, type Worker } from '@playwright/test';
 import { sessionEventsToRequestsRecord } from '../../src/lib/session/sessionNetworkAdapter';
@@ -190,7 +191,7 @@ async function runRecording(
 			'JSON bytes são estimativa UTF-8 por put, não tamanho físico em disco.',
 			'Instrumentação mede seu próprio custo de serialização separadamente; durações não são benchmark sem observador.',
 			'Mensagens contam entradas no service worker, inclusive polls do runner.',
-			'Heap de target/service worker vem de CDP Runtime.getHeapUsage (sem GC forçado); performance.memory é apenas diagnóstico opcional.',
+			'Heap de target/service worker vem de CDP Runtime.getHeapUsage (sem GC forçado) e é amostrado também durante o tráfego; performance.memory é apenas diagnóstico opcional.',
 			'CPU do target vem de CDP Performance.getMetrics; CPU isolado do service worker não é medido.',
 			'Paridade de replay usa o adapter de produção com a sessão real persistida; UI recebe smoke check da rota, sem validar cada página da tabela.',
 		],
@@ -233,15 +234,20 @@ async function runRecording(
 					const ids = Array.from({ length: 8 }, () => sequence++);
 					sequences.push(...ids);
 					await generateBatch(target, ids);
+					// Amostra heap durante o tráfego, não só antes/depois do stop.
+					if (batch % 4 === 0) samples.push(await sampler.sample(`traffic-${batch}`));
 				}
 			} else {
 				// 118 requests espaçadas; para antes do limite para drenar os patches.
 				// O autostop é acionado por um evento real DEPOIS dos 10min.
+				let longTick = 0;
 				while (Date.now() - active.session.startedAt < TEN_MINUTES - 15_000) {
 					const ids = [sequence++];
 					sequences.push(...ids);
 					await generateBatch(target, ids);
 					await sampleRecordingTelemetry(worker);
+					if (longTick % 20 === 0) samples.push(await sampler.sample(`traffic-${longTick}`));
+					longTick++;
 					await target.waitForTimeout(5_000);
 				}
 			}
@@ -372,17 +378,13 @@ async function runRecording(
 		sampler = undefined;
 		const telemetry = await sampleRecordingTelemetry(worker);
 		evidence.telemetry = telemetry;
-		expect(telemetry.errors).toEqual([]);
+		// Qualquer console.error do service worker (inclui falhas de
+		// flush/persistência/recorder) é fatal via canal estruturado da telemetria,
+		// sem depender de regex sobre o texto da mensagem.
+		expect(telemetry.errors, 'console.error/IDB errors do service worker').toEqual([]);
 		expect(telemetry.writes.filter((write) => write.store === 'sessions').length).toBeGreaterThan(
 			0,
 		);
-		// Falhas de persistência/recorder são fatais mesmo quando a UI parece funcionar.
-		const persistenceFailures = diagnostics.filter((entry) =>
-			/flush|persist|indexeddb|transa[çc][aã]o|salvar|addEvent.*falhou|patchNetwork.*falhou|auto-stop.*falhou/i.test(
-				entry.text,
-			),
-		);
-		expect(persistenceFailures).toEqual([]);
 		expect(diagnostics.filter((entry) => entry.type === 'uncaught')).toEqual([]);
 		expect(
 			telemetry.writes.filter((write) => write.store === 'requests').length,
@@ -460,9 +462,7 @@ async function runRecording(
 				path: evidencePath,
 				contentType: 'application/json',
 			});
-			await context.tracing.stop({
-				path: testInfo.outputPath('recording-first-run-trace.zip'),
-			});
+			await stopTracingSafely(context, testInfo.outputPath('recording-first-run-trace.zip'));
 		} finally {
 			try {
 				await context.close();

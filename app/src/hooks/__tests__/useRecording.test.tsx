@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createChromeEventMock } from '@/test/chromeEventMock';
 import { useRecording } from '../useRecording';
 
 declare global {
@@ -9,16 +10,15 @@ declare global {
 }
 
 const sendMessageMock = vi.fn();
+let onMessageMock: ReturnType<typeof createChromeEventMock>;
 
 beforeEach(() => {
 	sendMessageMock.mockReset();
+	onMessageMock = createChromeEventMock();
 	window.chrome = {
 		runtime: {
 			sendMessage: sendMessageMock,
-			onMessage: {
-				addListener: vi.fn(),
-				removeListener: vi.fn(),
-			},
+			onMessage: onMessageMock,
 		},
 	} as unknown as typeof chrome;
 });
@@ -172,5 +172,28 @@ describe('useRecording', () => {
 		});
 
 		await waitFor(() => expect(result.current.status.active).toBe(true));
+	});
+
+	it('unmount limpa o interval de polling e remove o listener de runtime.onMessage', async () => {
+		vi.useFakeTimers();
+		sendMessageMock.mockResolvedValue({
+			ok: true,
+			active: true,
+			sessionId: 'sess_poll',
+			sizeBytes: 0,
+			durationMs: 0,
+		});
+		const { unmount } = renderHook(() => useRecording(7));
+		await act(async () => {
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(vi.getTimerCount()).toBe(1);
+		expect(onMessageMock.listenerCount()).toBe(1);
+
+		unmount();
+
+		expect(vi.getTimerCount()).toBe(0);
+		expect(onMessageMock.listenerCount()).toBe(0);
 	});
 });

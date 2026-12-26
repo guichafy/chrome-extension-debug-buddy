@@ -410,6 +410,17 @@ describe('LiveInsightsPanel — techs flow', () => {
 	});
 });
 
+describe('LiveInsightsPanel — cleanup', () => {
+	test('unmount remove o listener de runtime.onMessage', async () => {
+		const { unmount } = render(<LiveInsightsPanel tabId={1} isInterceptionActive={true} />);
+		await waitFor(() => expect(messageListeners).toHaveLength(1));
+
+		unmount();
+
+		expect(messageListeners).toHaveLength(0);
+	});
+});
+
 function legacyFingerprint() {
 	return {
 		detectedAt: Date.now(),

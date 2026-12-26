@@ -3,7 +3,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { getExtensionId, launchExtensionContext, waitForAppDatabase } from '../helpers/extension';
 
-import { interact, distribution, assertInteractionBudgets } from './measurements';
+import {
+	interact,
+	distribution,
+	assertInteractionBudgets,
+	stopTracingSafely,
+} from './measurements';
 
 const scenarios = [
 	{ count: 1000, bytes: 10 * 1024, live: false },
@@ -261,7 +266,15 @@ for (const scenario of scenarios) {
 				),
 			});
 			await expect(page.locator('tbody tr')).toHaveCount(1);
-			await page.getByRole('button', { name: /^Remover filtro/ }).click();
+			samples.push({
+				action: 'removerFiltro',
+				ms: await interact(
+					page,
+					page.getByRole('button', { name: /^Remover filtro/ }),
+					'tbody tr:first-child',
+					`/api/perf/${scenario.count - 1}`,
+				),
+			});
 			let trafficCount = 0;
 			if (target) {
 				trafficCount = await target.evaluate(async () => {
@@ -368,7 +381,7 @@ for (const scenario of scenarios) {
 				body: JSON.stringify({ metrics, samples, errors }, null, 2),
 				contentType: 'application/json',
 			});
-			await context.tracing.stop({ path: testInfo.outputPath('trace.zip') });
+			await stopTracingSafely(context, testInfo.outputPath('trace.zip'));
 			await context.close();
 		}
 	});

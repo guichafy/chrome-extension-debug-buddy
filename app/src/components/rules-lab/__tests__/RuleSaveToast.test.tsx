@@ -47,4 +47,20 @@ describe('RuleSaveToast', () => {
 		});
 		expect(onDismiss).toHaveBeenCalled();
 	});
+
+	test('open=false não cria interval de progresso', () => {
+		render(<RuleSaveToast open={false} message="x" onUndo={vi.fn()} onDismiss={vi.fn()} />);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	test('unmount limpa o interval de progresso', () => {
+		const { unmount } = render(
+			<RuleSaveToast open message="x" onUndo={vi.fn()} onDismiss={vi.fn()} />,
+		);
+		expect(vi.getTimerCount()).toBe(1);
+
+		unmount();
+
+		expect(vi.getTimerCount()).toBe(0);
+	});
 });

@@ -1,50 +1,14 @@
 import { recorder } from '@/lib/session/recorder';
 import { setRecordingDisabled } from '@/lib/session/recordingPreference';
 import { _resetForTests, sessionStore } from '@/lib/session/storage';
+import { installBackgroundChromeStubs } from '@/test/backgroundChromeStubs';
 import type { InterceptedResponse } from '@/types/intercepted';
 
 // Stubs de APIs do chrome que o background.ts toca em side-effect (ao importar).
 // Precisam ser instalados ANTES do dynamic import — caso contrário o módulo
 // dispara TypeError em chamadas como `chrome.action.onClicked.addListener`.
 function installChromeStubs() {
-	const noopListener = { addListener: vi.fn(), removeListener: vi.fn() };
-	(chrome as unknown as { debugger: unknown }).debugger = {
-		attach: vi.fn(async () => undefined),
-		detach: vi.fn(async () => undefined),
-		sendCommand: vi.fn(async () => ({})),
-		onEvent: noopListener,
-		onDetach: noopListener,
-		getTargets: vi.fn(async () => []),
-	};
-	(chrome.tabs as unknown as { get: unknown }).get = vi.fn(async (id: number) => ({
-		id,
-		url: `https://example.com/tab${id}`,
-		width: 800,
-		height: 600,
-	}));
-	chrome.tabs.sendMessage = vi.fn(async () => ({})) as never;
-	(chrome.tabs as unknown as { onRemoved: unknown }).onRemoved = noopListener;
-	(chrome.tabs as unknown as { onUpdated: unknown }).onUpdated = noopListener;
-	(chrome.runtime as unknown as { onInstalled: unknown }).onInstalled = noopListener;
-	(chrome.runtime as unknown as { onStartup: unknown }).onStartup = noopListener;
-	(chrome.runtime as unknown as { getURL: unknown }).getURL = vi.fn(
-		(p: string) => `chrome-extension://test/${p}`,
-	);
-	// `action.onClicked` ganha listener próprio (não compartilhado) para que
-	// testes possam capturar o handler registrado sem coletar listeners de
-	// outros eventos (debugger.onDetach, tabs.onRemoved, etc).
-	const actionListener = { addListener: vi.fn(), removeListener: vi.fn() };
-	(chrome as unknown as { action: unknown }).action = {
-		onClicked: actionListener,
-	};
-	// chrome.tabs.create é usado pelo handler de action.onClicked para abrir a
-	// janela do interceptor. Stub que invoca callback sincronamente — testes
-	// podem usar isso para setar interceptorTabId.
-	(chrome.tabs as unknown as { create: unknown }).create = vi.fn(
-		(_opts: unknown, cb?: (tab: { id: number }) => void) => {
-			if (cb) cb({ id: 4242 });
-		},
-	);
+	installBackgroundChromeStubs();
 }
 
 describe('lifecycle binding (background)', () => {

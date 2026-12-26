@@ -444,6 +444,8 @@ export const recorder = {
 
 	_resetEnginesForTests(): void {
 		sessionCache.clear();
+		runtime.clear();
+		mutationChain.clear();
 		for (const id of pendingFlushes.keys()) cancelScheduledFlush(id);
 		for (const id of checkpointTimers.keys()) cancelScheduledFlush(id);
 	},
