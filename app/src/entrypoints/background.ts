@@ -2914,6 +2914,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 		request,
 		responseStatusCode,
 		responseStatusText,
+		responseErrorReason,
 		responseHeaders,
 		resourceType,
 		networkId,
@@ -2938,11 +2939,23 @@ async function handleRequestPaused(params: any): Promise<void> {
 	}
 
 	// Request stage: responseStatusCode é undefined (a request ainda não foi para a rede).
-	// Response stage: responseStatusCode é sempre um número.
+	// Response stage: responseStatusCode é um número OU responseErrorReason veio
+	// preenchido (a rede falhou e não há resposta).
 	const isResponseStage = typeof responseStatusCode === 'number';
 
 	const requestHeaders = requestHeadersToRecord(request.headers);
 	const postData = typeof request.postData === 'string' ? request.postData : undefined;
+
+	if (responseErrorReason) {
+		await handleNetworkFailure(
+			requestId,
+			networkId,
+			resourceType,
+			{ url, method, headers: requestHeaders, ...(postData !== undefined ? { postData } : {}) },
+			responseErrorReason,
+		);
+		return;
+	}
 
 	if (!isResponseStage) {
 		// O CDP não expõe o conteúdo de uploads de arquivo: sem corpo, matcher de
@@ -3088,19 +3101,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 	console.log('Method:', method);
 	console.log('Resource Type:', resourceType);
 
-	// Consumido aqui, qualquer que seja o desfecho, para a entry não vazar.
-	const requestEffects = requestStageEffects.get(requestId);
-	requestStageEffects.delete(requestId);
-	const withRequestEffects = (executed: AppliedType[]): Partial<InterceptedResponse> => {
-		const responseTypes = toHistoryAppliedTypes(executed);
-		if (!requestEffects) return { appliedTypes: responseTypes };
-		return {
-			...requestEffects,
-			appliedTypes: [
-				...new Set([...requestEffects.appliedTypes, ...(executed.length > 0 ? responseTypes : [])]),
-			],
-		};
-	};
+	const withRequestEffects = consumeRequestStageEffects(requestId);
 
 	// Nem toda resposta possui corpo disponível para captura (ex.: redirect/204/HEAD).
 	const bodyUnavailableReason = getCaptureBodyUnavailableReason(method, responseStatusCode);
@@ -3253,6 +3254,62 @@ async function handleRequestPaused(params: any): Promise<void> {
 	if (attachedTabId !== null) {
 		await runRecommendationsForResponse(attachedTabId, networkId, requestId, record);
 	}
+}
+
+// Retira os efeitos do Request stage (a entry nunca sobrevive ao desfecho da
+// request) e devolve como combiná-los com o que rodou no Response stage.
+function consumeRequestStageEffects(
+	requestId: string,
+): (executed: AppliedType[]) => Partial<InterceptedResponse> {
+	const effects = requestStageEffects.get(requestId);
+	requestStageEffects.delete(requestId);
+	return (executed) => {
+		const responseTypes = toHistoryAppliedTypes(executed);
+		if (!effects) return { appliedTypes: responseTypes };
+		const appliedTypes = executed.length > 0 ? responseTypes : [];
+		return {
+			...effects,
+			appliedTypes: [...new Set([...effects.appliedTypes, ...appliedTypes])],
+		};
+	};
+}
+
+// A rede falhou (DNS, conexão recusada, CORS, bloqueio de outra extensão). Não
+// há resposta para as regras agirem: registra o motivo e deixa o Chrome
+// entregar o erro à página.
+async function handleNetworkFailure(
+	requestId: string,
+	networkId: string | undefined,
+	resourceType: string,
+	request: RequestSnapshot,
+	errorReason: string,
+): Promise<void> {
+	const withRequestEffects = consumeRequestStageEffects(requestId);
+	timingTracker.linkFetchId(networkId, requestId);
+	let captureError = `Falha de rede (${errorReason}).`;
+	try {
+		await continueRequest(requestId);
+	} catch (error) {
+		console.error(`Falha ao liberar ${requestId} após erro de rede:`, error);
+		captureError += ` Falha ao continuar request: ${getErrorMessage(error)}`;
+	}
+	await recordCapture(requestId, {
+		url: request.url,
+		method: request.method,
+		// 0 = nenhuma resposta HTTP, mesma convenção das requests bloqueadas.
+		status: 0,
+		statusText: errorReason,
+		headers: {},
+		type: resourceType,
+		timestamp: Date.now(),
+		request: {
+			headers: request.headers,
+			...(request.postData !== undefined ? { postData: request.postData } : {}),
+		},
+		response: { headers: {} },
+		captureError,
+		...withRequestEffects([]),
+	});
 }
 
 // Saída única do histórico: persiste (já com a redação aplicada) e emite o

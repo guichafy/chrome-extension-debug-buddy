@@ -26,7 +26,7 @@ The debugger attaches **only** to `targetTabId`. Closing `interceptorTabId` stop
 - `requestStage: 'Request'` (before the request leaves the browser)
 - `requestStage: 'Response'` (after the server responds)
 
-Each `Fetch.requestPaused` event routes by the presence of `responseStatusCode`:
+Each `Fetch.requestPaused` event routes by the presence of `responseStatusCode`. An event with `responseErrorReason` means the network failed: `handleNetworkFailure` records it with `status: 0` and lets Chrome deliver the error, without running rules.
 
 ### Request Stage (`responseStatusCode === undefined`)
 1. `findMatchingRulesChain(rules, 'request', input)` returns the ordered chain of matching `stage === 'request'` rules, truncated at the first terminal action (`mock`, `block`, or `breakpoint`).
