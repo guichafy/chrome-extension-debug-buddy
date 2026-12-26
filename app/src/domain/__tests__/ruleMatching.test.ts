@@ -2,8 +2,9 @@ import { describe, expect, test } from 'vitest';
 import type { Action, Matcher, Rule, RuleStage } from '../../types/rules';
 import {
 	explainMatchers,
-	findMatchingRuleAction,
 	findMatchingRulesChain,
+	type RequestMatchInput,
+	rulesNeedBody,
 	validateMatchersForStage,
 } from '../ruleMatching';
 
@@ -19,7 +20,16 @@ const baseRule = (overrides: Partial<Rule>): Rule => ({
 	...overrides,
 });
 
-describe('findMatchingRuleAction', () => {
+// Primeira ação da primeira regra que casa — recorte usado pelos testes de
+// prioridade e de matchers.
+function findMatchingRuleAction(rules: Rule[], input: RequestMatchInput) {
+	const [matched] = findMatchingRulesChain(rules, 'response', input);
+	if (!matched) return undefined;
+	const [action] = matched.actions;
+	return { type: action.type, rule: matched.rule, action };
+}
+
+describe('primeira regra que casa', () => {
 	test('retorna mock mantendo body ausente quando a action nao define body', () => {
 		const rule = baseRule({
 			actions: [
@@ -41,27 +51,6 @@ describe('findMatchingRuleAction', () => {
 		expect(match).toEqual({ type: 'mock', rule, action: rule.actions[0] });
 		expect(match?.type).toBe('mock');
 		expect(match && 'body' in match.action).toBe(false);
-	});
-
-	test('retorna requestDelay quando a regra de Latência casa', () => {
-		const rule = baseRule({
-			stage: 'request',
-			actions: [
-				{
-					type: 'requestDelay',
-					enabled: true,
-					timeMs: 1500,
-				},
-			],
-		});
-
-		const match = findMatchingRuleAction([rule], {
-			url: 'https://example.test/api/users',
-			method: 'GET',
-			headers: {},
-		});
-
-		expect(match).toEqual({ type: 'requestDelay', rule, action: rule.actions[0] });
 	});
 
 	test('retorna transform quando a regra casa (regressão: antes era pulado)', () => {
@@ -172,7 +161,7 @@ describe('findMatchingRuleAction', () => {
 
 			expect(match?.rule.id).toBe('first');
 			expect(match?.type).toBe('mock');
-			expect(match?.type === 'mock' && match.action.status).toBe(200);
+			expect(match?.action.type === 'mock' && match.action.status).toBe(200);
 		});
 
 		test('regra mock antes de breakpoint: mock vence mesmo com breakpoint casando depois', () => {
@@ -260,7 +249,7 @@ describe('findMatchingRuleAction', () => {
 			});
 
 			expect(match?.rule.id).toBe('enabled-second');
-			expect(match?.type === 'mock' && match.action.status).toBe(500);
+			expect(match?.action.type === 'mock' && match.action.status).toBe(500);
 		});
 	});
 
@@ -487,6 +476,19 @@ describe('explainMatchers', () => {
 		expect(result.overall).toBe(true);
 	});
 
+	test('header e body sem amostra ficam como não avaliados e não afetam overall', () => {
+		const matchers: Matcher[] = [
+			{ type: 'url', enabled: true, pattern: '/api', isRegex: false },
+			{ type: 'header', enabled: true, name: 'X', value: '1', headerType: 'response' },
+			{ type: 'body', enabled: true, pattern: 'abc', isRegex: false },
+		];
+		const result = explainMatchers(matchers, { url: 'https://example.test/api', method: 'GET' });
+		expect(result.overall).toBe(true);
+		expect(result.checks.map((c) => c.outcome)).toEqual(['match', 'notEvaluated', 'notEvaluated']);
+		const onlyBody = explainMatchers([matchers[2]], { url: 'https://a.test', method: 'GET' });
+		expect(onlyBody.overall).toBe(false);
+	});
+
 	test('lista vazia retorna overall=false (precisa de ao menos um matcher)', () => {
 		const result = explainMatchers([], {
 			url: 'https://example.test/api',
@@ -680,9 +682,40 @@ describe('findMatchingRulesChain', () => {
 		const chain = findMatchingRulesChain([rule], 'response', {
 			url: 'https://x.test/api',
 			method: 'GET',
-			headers: { 'X-Foo': 'bar' },
+			headers: {},
+			responseHeaders: { 'x-foo': 'bar' },
 		});
 		expect(chain).toHaveLength(1);
+	});
+
+	test('matcher de header não confunde headers da request com os da resposta', () => {
+		const match = (headerType: 'request' | 'response') =>
+			findMatchingRulesChain(
+				[
+					chainRule('r1', [{ type: 'responseModify', enabled: true }], 'response', [
+						{ type: 'header', enabled: true, name: 'X-Foo', value: 'bar', headerType },
+					]),
+				],
+				'response',
+				{ url: 'https://x.test', method: 'GET', headers: { 'X-Foo': 'bar' }, responseHeaders: {} },
+			);
+		expect(match('request')).toHaveLength(1);
+		expect(match('response')).toEqual([]);
+	});
+
+	test('matcher de body não casa sem corpo e respeita o Content-Type informado', () => {
+		const rule = chainRule('r1', [{ type: 'responseModify', enabled: true }], 'response', [
+			{ type: 'body', enabled: true, pattern: 'erro', isRegex: false, contentType: 'JSON' },
+		]);
+		const input = { url: 'https://x.test', method: 'GET', headers: {} };
+		const json = { 'Content-Type': 'application/json; charset=utf-8' };
+		const match = (extra: Partial<RequestMatchInput>) =>
+			findMatchingRulesChain([rule], 'response', { ...input, ...extra }).length;
+		expect(match({ responseHeaders: json, body: '{"erro":1}' })).toBe(1);
+		expect(match({ responseHeaders: { 'content-type': 'text/html' }, body: 'erro' })).toBe(0);
+		expect(match({ responseHeaders: json })).toBe(0);
+		expect(rulesNeedBody([rule], 'response')).toBe(true);
+		expect(rulesNeedBody([rule], 'request')).toBe(false);
 	});
 
 	test('matcher body usa input.body (engine injeta postData em req, response body em res)', () => {

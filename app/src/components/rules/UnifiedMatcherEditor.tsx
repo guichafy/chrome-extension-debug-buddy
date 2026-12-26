@@ -204,7 +204,6 @@ export const UnifiedMatcherEditor: React.FC<UnifiedMatcherEditorProps> = ({
 			explainMatchers([url, method, ...others], {
 				url: testUrl,
 				method: testMethod === 'ANY' ? 'GET' : testMethod,
-				headers: {},
 			}),
 		[url, method, others, testUrl, testMethod],
 	);
@@ -473,28 +472,31 @@ export const UnifiedMatcherEditor: React.FC<UnifiedMatcherEditorProps> = ({
 						data-testid="unified-preview-checks"
 					>
 						{explanation.checks.length === 0 && <li>{t('unified.noConditions')}</li>}
-						{explanation.checks.map((check, idx) => (
-							<li
-								key={idx}
-								className="flex items-start gap-2"
-								data-testid={`unified-preview-check-${idx}`}
-							>
-								<LucideIcon
-									name={!check.matcher.enabled ? 'circle' : check.pass ? 'check' : 'x'}
-									className={cn(
-										'mt-0.5 h-3.5 w-3.5 shrink-0',
-										!check.matcher.enabled
-											? 'text-muted-foreground'
-											: check.pass
-												? 'text-emerald-500'
-												: 'text-rose-500',
-									)}
-								/>
-								<span className={cn(check.matcher.enabled && check.pass && 'text-foreground/80')}>
-									{describeCheck(check, t)}
-								</span>
-							</li>
-						))}
+						{explanation.checks.map((check, idx) => {
+							const skipped = !check.matcher.enabled || check.outcome === 'notEvaluated';
+							return (
+								<li
+									key={idx}
+									className="flex items-start gap-2"
+									data-testid={`unified-preview-check-${idx}`}
+								>
+									<LucideIcon
+										name={skipped ? 'circle' : check.pass ? 'check' : 'x'}
+										className={cn(
+											'mt-0.5 h-3.5 w-3.5 shrink-0',
+											skipped
+												? 'text-muted-foreground'
+												: check.pass
+													? 'text-emerald-500'
+													: 'text-rose-500',
+										)}
+									/>
+									<span className={cn(!skipped && check.pass && 'text-foreground/80')}>
+										{describeCheck(check, t)}
+									</span>
+								</li>
+							);
+						})}
 					</ul>
 				</div>
 			</aside>

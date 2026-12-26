@@ -337,6 +337,7 @@ const ruleEditor = {
 			noMethodSelected: '{{matcher}}: nenhum método selecionado',
 			match: '{{matcher}} casa o request',
 			noMatch: '{{matcher}} não casa o request',
+			notEvaluated: '{{matcher}}: só verificado com o tráfego real',
 		},
 	},
 	transform: {

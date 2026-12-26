@@ -12,9 +12,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { InterceptedResponse } from '@/types/intercepted';
 import type { Action, ActionType, Rule } from '@/types/rules';
-import { findMatchingRuleAction } from '@/domain/ruleMatching';
 import { formatDuration } from '@/components/requests/duration';
-import { buildReplayView } from '@/lib/replayHistory';
+import { buildReplayView, findStageTerminal } from '@/lib/replayHistory';
 import { getActionVisuals } from '@/components/rules-lab/ruleVisuals';
 import { cn } from '@/lib/utils';
 import { BodyViewer } from './BodyViewer';
@@ -62,16 +61,12 @@ export function RequestInspector({
 	// que casou para exibir sua descrição logo no topo do inspector. Sem fallback
 	// silencioso: se nenhuma regra casar (ex.: regra removida após a pausa) o
 	// bloco simplesmente não é renderizado.
+	// Sem status ainda: a pausa é no Request stage, antes do envio.
 	const matchedBreakpoint = isPending
-		? findMatchingRuleAction(rules, {
-				url: request.url,
-				method: request.method ?? '',
-				headers: requestHeaders,
-				body: request.request?.postData,
-			})
+		? findStageTerminal(request, rules, request.status > 0 ? 'response' : 'request')
 		: undefined;
 	const breakpointDescription =
-		matchedBreakpoint?.type === 'breakpoint'
+		matchedBreakpoint?.action.type === 'breakpoint'
 			? matchedBreakpoint.action.description?.trim() || undefined
 			: undefined;
 

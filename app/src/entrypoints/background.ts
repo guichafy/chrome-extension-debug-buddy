@@ -56,7 +56,7 @@ import {
 	toCdpResponsePhrase,
 } from '@/domain/http';
 import { wait } from '@/domain/mockLatency';
-import { findMatchingRulesChain } from '@/domain/ruleMatching';
+import { findMatchingRulesChain, rulesNeedBody } from '@/domain/ruleMatching';
 import { findOrphanedRuleIds } from '@/domain/ruleLifecycle';
 import { type PlannedAction, processStageChain } from '@/domain/intercepted';
 import {
@@ -2945,6 +2945,13 @@ async function handleRequestPaused(params: any): Promise<void> {
 	const postData = typeof request.postData === 'string' ? request.postData : undefined;
 
 	if (!isResponseStage) {
+		// O CDP não expõe o conteúdo de uploads de arquivo: sem corpo, matcher de
+		// body não casa. Avisa para que a regra "ignorada" tenha explicação.
+		if (request.hasPostData && postData === undefined && rulesNeedBody(rules, 'request')) {
+			console.warn(
+				`Corpo da request ${requestId} indisponível no CDP — regras com matcher de body não casam: ${url}`,
+			);
+		}
 		// Phase 3: pipeline stage-aware substitui o `processRequestStage` legado.
 		// `findMatchingRulesChain` retorna a chain ordenada de regras stage='request'
 		// que casam; `processStageChain` achata em `PlannedAction[]` cortando no
@@ -3095,23 +3102,36 @@ async function handleRequestPaused(params: any): Promise<void> {
 		};
 	};
 
-	const { actions: plan } = processStageChain(
-		findMatchingRulesChain(rules, 'response', { url, method, headers: requestHeaders }),
-	);
-	const mockAction = plan.at(-1)?.action.type === 'mock' ? plan.at(-1)?.action : undefined;
-
 	// Nem toda resposta possui corpo disponível para captura (ex.: redirect/204/HEAD).
+	const bodyUnavailableReason = getCaptureBodyUnavailableReason(method, responseStatusCode);
+	const contentType = getHeaderValue(responseHeadersRecord, 'content-type');
+	const captureBody = (): Promise<DecodedBody | { captureFailure: unknown }> =>
+		getDecodedResponseBody(requestId, contentType).catch((error) => ({ captureFailure: error }));
+
+	// Regras com matcher de body só podem ser avaliadas depois da captura.
+	let captured =
+		!bodyUnavailableReason && rulesNeedBody(rules, 'response') ? await captureBody() : undefined;
+
+	const { actions: plan } = processStageChain(
+		findMatchingRulesChain(rules, 'response', {
+			url,
+			method,
+			headers: requestHeaders,
+			responseHeaders: responseHeadersRecord,
+			...(captured && 'body' in captured ? { body: captured.body } : {}),
+		}),
+	);
+	const isMock = plan.at(-1)?.action.type === 'mock';
+
 	// Mock substitui a resposta inteira: não precisa do corpo original.
 	let body: string | undefined;
 	let bodyEncoding: BodyEncoding | undefined;
-	const bodyUnavailableReason = getCaptureBodyUnavailableReason(method, responseStatusCode);
-	if (!bodyUnavailableReason && !mockAction) {
-		try {
-			({ body, bodyEncoding } = await getDecodedResponseBody(
-				requestId,
-				getHeaderValue(responseHeadersRecord, 'content-type'),
-			));
-		} catch (error) {
+	if (!bodyUnavailableReason && !isMock) {
+		captured ??= await captureBody();
+		if ('body' in captured) {
+			({ body, bodyEncoding } = captured);
+		} else {
+			const error = captured.captureFailure;
 			const captureError = getErrorMessage(error);
 			console.error(`Falha ao capturar corpo da resposta para ${requestId}:`, error);
 
@@ -3170,11 +3190,11 @@ async function handleRequestPaused(params: any): Promise<void> {
 		postData,
 		body,
 		bodyEncoding,
-		bodyUnavailableReason: mockAction ? undefined : bodyUnavailableReason,
+		bodyUnavailableReason: isMock ? undefined : bodyUnavailableReason,
 		timestamp: Date.now(),
 	});
 
-	if (mockAction) {
+	if (isMock) {
 		// Mock não viaja na rede: descarta o timing pendente.
 		timingTracker.discardByNetworkId(networkId);
 	} else {

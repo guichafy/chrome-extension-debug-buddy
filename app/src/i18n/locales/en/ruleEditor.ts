@@ -332,6 +332,7 @@ const ruleEditor: Translation<typeof source> = {
 			noMethodSelected: '{{matcher}}: no method selected',
 			match: '{{matcher}} matches the request',
 			noMatch: '{{matcher}} does not match the request',
+			notEvaluated: '{{matcher}}: only checked against real traffic',
 		},
 	},
 	transform: {
