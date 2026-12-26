@@ -606,7 +606,3 @@ export const TransformActionEditor: React.FC<TransformActionEditorProps> = ({
 		</Tabs>
 	);
 };
-
-export const __TEST_HELPERS = {
-	createOperation,
-};

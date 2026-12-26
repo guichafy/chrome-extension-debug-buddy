@@ -13,30 +13,38 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const WHITELIST_PATH = path.join(REPO_ROOT, 'scripts/tech-whitelist.json');
 const OUTPUT_DIR = path.join(REPO_ROOT, 'src/lib/insights/catalog');
-const UPSTREAM = process.env.WAPPALYZER_SRC ?? '/Users/guichafy/Workspaces/webappanalyzer-main/src';
+const UPSTREAM = process.env.WAPPALYZER_SRC;
+if (!UPSTREAM) {
+	console.error(
+		'[catalog] WAPPALYZER_SRC não definido. Informe o caminho para a pasta src/ do webappanalyzer (ex.: WAPPALYZER_SRC=/path/to/webappanalyzer/src npm run catalog:rebuild).',
+	);
+	process.exit(1);
+}
 
-const TechSchema = z.object({
-	cats: z.array(z.number()).min(1),
-	website: z.string().min(1),
-	description: z.string().optional(),
-	icon: z.string().optional(),
-	cookies: z.record(z.string()).optional(),
-	dom: z.union([z.array(z.string()), z.string(), z.record(z.unknown())]).optional(),
-	js: z.record(z.string()).optional(),
-	headers: z.record(z.string()).optional(),
-	html: z.array(z.string()).optional(),
-	text: z.array(z.string()).optional(),
-	css: z.array(z.string()).optional(),
-	meta: z.record(z.union([z.string(), z.array(z.string())])).optional(),
-	scriptSrc: z.array(z.string()).optional(),
-	scripts: z.array(z.string()).optional(),
-	url: z.array(z.string()).optional(),
-	xhr: z.array(z.string()).optional(),
-	implies: z.array(z.string()).optional(),
-	requires: z.array(z.string()).optional(),
-	requiresCategory: z.array(z.number()).optional(),
-	excludes: z.array(z.string()).optional(),
-}).passthrough();
+const TechSchema = z
+	.object({
+		cats: z.array(z.number()).min(1),
+		website: z.string().min(1),
+		description: z.string().optional(),
+		icon: z.string().optional(),
+		cookies: z.record(z.string(), z.string()).optional(),
+		dom: z.union([z.array(z.string()), z.string(), z.record(z.string(), z.unknown())]).optional(),
+		js: z.record(z.string(), z.string()).optional(),
+		headers: z.record(z.string(), z.string()).optional(),
+		html: z.array(z.string()).optional(),
+		text: z.array(z.string()).optional(),
+		css: z.array(z.string()).optional(),
+		meta: z.record(z.string(), z.union([z.string(), z.array(z.string())])).optional(),
+		scriptSrc: z.array(z.string()).optional(),
+		scripts: z.array(z.string()).optional(),
+		url: z.array(z.string()).optional(),
+		xhr: z.array(z.string()).optional(),
+		implies: z.array(z.string()).optional(),
+		requires: z.array(z.string()).optional(),
+		requiresCategory: z.array(z.number()).optional(),
+		excludes: z.array(z.string()).optional(),
+	})
+	.passthrough();
 
 type RawTech = z.infer<typeof TechSchema>;
 
@@ -191,30 +199,19 @@ function main(): void {
 		.reduce((acc, f) => acc + fs.statSync(path.join(LEAN_OUTPUT_DIR, f)).size, 0);
 	console.log(`[catalog/lean] ${(leanTotalSize / 1024).toFixed(1)} KB`);
 
-	// Filtra categories.json + groups.json.
+	// Filtra categories.json.
 	const upCats = readJson<Record<string, { name: string; priority: number; groups?: number[] }>>(
 		path.join(UPSTREAM, 'categories.json'),
-	);
-	const upGroups = readJson<Record<string, { name: string }>>(
-		path.join(UPSTREAM, 'groups.json'),
 	);
 	const usedCatIds = new Set<number>();
 	for (const raw of subset.values()) for (const c of raw.cats) usedCatIds.add(c);
 	const subsetCats: Record<string, { name: string; priority: number; groups?: number[] }> = {};
-	const usedGroupIds = new Set<number>();
 	for (const id of usedCatIds) {
 		const c = upCats[String(id)];
 		if (!c) continue;
 		subsetCats[String(id)] = c;
-		for (const g of c.groups ?? []) usedGroupIds.add(g);
-	}
-	const subsetGroups: Record<string, { name: string }> = {};
-	for (const id of usedGroupIds) {
-		const g = upGroups[String(id)];
-		if (g) subsetGroups[String(id)] = g;
 	}
 	writeJson(path.join(OUTPUT_DIR, 'categories.json'), subsetCats);
-	writeJson(path.join(OUTPUT_DIR, 'groups.json'), subsetGroups);
 
 	// Sumário.
 	const totalSize = fs.readdirSync(OUTPUT_DIR)
@@ -222,7 +219,7 @@ function main(): void {
 		.reduce((acc, f) => acc + fs.statSync(path.join(OUTPUT_DIR, f)).size, 0);
 	console.log(
 		`[catalog] sucesso: ${subset.size} techs, ${usedCatIds.size} categorias, ` +
-			`${usedGroupIds.size} grupos, ${(totalSize / 1024).toFixed(1)} KB`,
+			`${(totalSize / 1024).toFixed(1)} KB`,
 	);
 }
 

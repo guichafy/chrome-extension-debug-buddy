@@ -11,7 +11,7 @@
 // Filosofia: nenhuma operação retorna fallback silencioso. Caminho inválido,
 // chave inexistente ou tipo incompatível com a operação retornam erro tipado.
 
-import type { TransformOperation, TransformOperationType } from '@/types/rules';
+import type { TransformOperation } from '@/types/rules';
 
 export type PathSegment = { kind: 'prop'; name: string } | { kind: 'index'; index: number };
 
@@ -22,8 +22,7 @@ export type ValueParseResult = { ok: true; value: unknown } | { ok: false; error
 export type OperationResult<T = unknown> = { ok: true; output: T } | { ok: false; error: string };
 
 export type OperationsResult =
-	| { ok: true; output: unknown }
-	| { ok: false; error: string; failedAtIndex: number };
+	{ ok: true; output: unknown } | { ok: false; error: string; failedAtIndex: number };
 
 export function parseJsonPath(input: string): PathParseResult {
 	const trimmed = input.trim();
@@ -218,7 +217,7 @@ export function applyOperation(input: unknown, op: TransformOperation): Operatio
 
 	if (last.kind === 'prop') {
 		const obj = parent as Record<string, unknown>;
-		const exists = Object.prototype.hasOwnProperty.call(obj, last.name);
+		const exists = Object.hasOwn(obj, last.name);
 		if (op.type === 'add') {
 			if (exists) {
 				return {
@@ -285,13 +284,4 @@ export function applyOperations(input: unknown, ops: TransformOperation[]): Oper
 		current = r.output;
 	}
 	return { ok: true, output: current };
-}
-
-export function describeOperation(op: TransformOperation): string {
-	const labels: Record<TransformOperationType, string> = {
-		add: 'add',
-		remove: 'remove',
-		replace: 'replace',
-	};
-	return `${labels[op.type]} ${op.path}`;
 }

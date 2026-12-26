@@ -58,20 +58,6 @@ vi.mock('lucide-react', () => ({
 	User: () => <span data-testid="icon-user">User</span>,
 }));
 
-// Mock para os componentes Avatar
-vi.mock('@/components/ui/avatar', () => ({
-	Avatar: ({ children, className }: any) => (
-		<div data-testid="avatar" className={className}>
-			{children}
-		</div>
-	),
-	AvatarFallback: ({ children, className }: any) => (
-		<div data-testid="avatar-fallback" className={className}>
-			{children}
-		</div>
-	),
-}));
-
 // Mock para os componentes DropdownMenu
 vi.mock('@/components/ui/dropdown-menu', () => ({
 	DropdownMenu: ({ children }: any) => <div data-testid="dropdown-menu">{children}</div>,
