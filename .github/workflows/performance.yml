@@ -48,6 +48,12 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Cache dos browsers Playwright
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('app/package-lock.json') }}
+
       - name: Instalar Chromium e dependências do sistema
         run: npx playwright install --with-deps chromium
 
