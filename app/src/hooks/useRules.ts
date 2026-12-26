@@ -1,6 +1,5 @@
 import { i18n } from '@/i18n/instance';
 import { useState, useEffect, useCallback } from 'react';
-import { v4 as uuidv4 } from 'uuid';
 import type { Action, Matcher, Rule, RuleStage } from '@/types/rules';
 
 export function useRules() {
@@ -11,7 +10,7 @@ export function useRules() {
 	const loadRules = useCallback(async () => {
 		setLoading(true);
 		try {
-			const result = await chrome.storage.local.get(['rules']);
+			const result = (await chrome.storage.local.get(['rules'])) as { rules?: Rule[] };
 			setRules(result.rules || []);
 		} catch (error) {
 			console.error('Erro ao carregar regras:', error);
@@ -33,7 +32,7 @@ export function useRules() {
 			try {
 				const now = Date.now();
 				const newRule: Rule = {
-					id: uuidv4(),
+					id: crypto.randomUUID(),
 					name,
 					enabled: true,
 					stage,
@@ -106,7 +105,7 @@ export function useRules() {
 				const clonedActions: Action[] = JSON.parse(JSON.stringify(source.actions));
 
 				const cloned: Rule = {
-					id: uuidv4(),
+					id: crypto.randomUUID(),
 					name: i18n.t('rulesLab:toast.duplicateName', { name: source.name }),
 					enabled: false,
 					stage: source.stage,

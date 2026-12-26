@@ -34,9 +34,9 @@
  */
 
 import { readFileSync, existsSync, statSync } from 'node:fs';
+import { glob } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { glob } from 'glob';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(__dirname, '..');
@@ -104,11 +104,17 @@ if (!manifest.background || typeof manifest.background !== 'object') {
 	}
 }
 
-// 5. options_page + side_panel.default_path
+// 5. options_page, side_panel, sandbox pages, offscreen, and content_scripts
 const htmlEntries = [];
 if (manifest.options_page) htmlEntries.push(['options_page', manifest.options_page]);
 if (manifest.side_panel?.default_path) {
 	htmlEntries.push(['side_panel.default_path', manifest.side_panel.default_path]);
+}
+for (const page of manifest.sandbox?.pages ?? []) {
+	htmlEntries.push(['sandbox.pages', page]);
+}
+if (Array.isArray(manifest.permissions) && manifest.permissions.includes('offscreen')) {
+	htmlEntries.push(['offscreen', 'offscreen.html']);
 }
 for (const [key, value] of htmlEntries) {
 	const p = resolve(distDir, value);
@@ -116,6 +122,16 @@ for (const [key, value] of htmlEntries) {
 		fail(`${key} file missing: ${value}`);
 	} else {
 		ok(`${key} → ${value}`);
+	}
+}
+for (const script of manifest.content_scripts ?? []) {
+	for (const js of script.js ?? []) {
+		const p = resolve(distDir, js);
+		if (!existsSync(p)) {
+			fail(`content_scripts file missing: ${js}`);
+		} else {
+			ok(`content_script → ${js}`);
+		}
 	}
 }
 
@@ -150,8 +166,11 @@ if (Array.isArray(manifest.web_accessible_resources)) {
 	for (const block of manifest.web_accessible_resources) {
 		if (!Array.isArray(block.resources)) continue;
 		for (const pattern of block.resources) {
-			// glob accepts both literal paths and glob patterns
-			const matches = await glob(pattern, { cwd: distDir, dot: false });
+			// Node 22+ built-in fs/promises.glob accepts both literal paths and globs
+			const matches = [];
+			for await (const match of glob(pattern, { cwd: distDir })) {
+				matches.push(match);
+			}
 			if (matches.length === 0) {
 				warn(`web_accessible_resources pattern matched 0 files: ${pattern}`);
 			}

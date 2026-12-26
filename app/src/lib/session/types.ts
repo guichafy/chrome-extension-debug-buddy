@@ -7,11 +7,7 @@ export interface EnvironmentFingerprint {
 }
 
 export type PageDetectionTrigger =
-	| 'initial'
-	| 'navigation'
-	| 'pushstate'
-	| 'replacestate'
-	| 'popstate';
+	'initial' | 'navigation' | 'pushstate' | 'replacestate' | 'popstate';
 
 export interface PageDetection {
 	url: string;
@@ -152,11 +148,6 @@ export interface RawCallsite {
 	file: string;
 	line: number;
 	column?: number;
-}
-
-export interface ResolvedCallsite {
-	raw: RawCallsite;
-	resolved?: RawCallsite;
 }
 
 export interface RedactionConfig {

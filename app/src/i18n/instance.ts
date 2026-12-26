@@ -62,11 +62,3 @@ export function buildInitOptions(
 		initAsync: false,
 	};
 }
-
-export function currentLanguage(): LanguageCode {
-	const language = i18n.language;
-	if (!(SUPPORTED_LANGUAGES as readonly string[]).includes(language)) {
-		throw new Error(`[i18n] idioma ativo inesperado: ${JSON.stringify(language)}`);
-	}
-	return language as LanguageCode;
-}
