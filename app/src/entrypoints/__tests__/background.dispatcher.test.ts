@@ -1,39 +1,10 @@
+import { installBackgroundChromeStubs } from '@/test/backgroundChromeStubs';
+
 // Stubs de APIs do chrome que o background.ts toca em side-effect (ao importar).
 // Precisam ser instalados ANTES do dynamic import — caso contrário o módulo
 // dispara TypeError em chamadas como `chrome.action.onClicked.addListener`.
 function installChromeStubs() {
-	const noopListener = { addListener: vi.fn(), removeListener: vi.fn() };
-	(chrome as unknown as { debugger: unknown }).debugger = {
-		attach: vi.fn(async () => undefined),
-		detach: vi.fn(async () => undefined),
-		sendCommand: vi.fn(async () => ({})),
-		onEvent: noopListener,
-		onDetach: noopListener,
-		getTargets: vi.fn(async () => []),
-	};
-	(chrome.tabs as unknown as { get: unknown }).get = vi.fn(async (id: number) => ({
-		id,
-		url: `https://example.com/tab${id}`,
-		width: 800,
-		height: 600,
-	}));
-	chrome.tabs.sendMessage = vi.fn(async () => ({})) as never;
-	(chrome.tabs as unknown as { onRemoved: unknown }).onRemoved = noopListener;
-	(chrome.tabs as unknown as { onUpdated: unknown }).onUpdated = noopListener;
-	(chrome.runtime as unknown as { onInstalled: unknown }).onInstalled = noopListener;
-	(chrome.runtime as unknown as { onStartup: unknown }).onStartup = noopListener;
-	(chrome.runtime as unknown as { getURL: unknown }).getURL = vi.fn(
-		(p: string) => `chrome-extension://test/${p}`,
-	);
-	const actionListener = { addListener: vi.fn(), removeListener: vi.fn() };
-	(chrome as unknown as { action: unknown }).action = {
-		onClicked: actionListener,
-	};
-	(chrome.tabs as unknown as { create: unknown }).create = vi.fn(
-		(_opts: unknown, cb?: (tab: { id: number }) => void) => {
-			if (cb) cb({ id: 4242 });
-		},
-	);
+	installBackgroundChromeStubs();
 }
 
 beforeEach(async () => {

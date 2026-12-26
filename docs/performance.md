@@ -44,17 +44,18 @@ A execução completa precisa de mais de 40 minutos de gravação, além do cen�
 | Gravação curta | 96 requests HTTP reais, até oito concorrentes, com payload determinístico e 20ms de latência no servidor local. |
 | Checkpoint contínuo | Após a rajada inicial, 60 requests sequenciais com pausas de 30ms; o período medido precisa durar pelo menos 3s e produzir um checkpoint antes de parar. |
 | Stop com rede em voo | O servidor segura quatro respostas (abaixo do teto HTTP/1.1 de seis conexões por origem) até stopDebugging concluir; elas são liberadas e precisam completar. As respostas entregues após detach são omissões previstas, separadas da janela capturada. |
+| Interceptação: ciclos start/stop | Dez ciclos reais de `startDebugging` → quatro requests pass-through → `stopDebugging`, sem regras. Mede `startDebugging`/`stopDebugging`, latência adicionada por request (debugger ligado vs desligado no mesmo endpoint de 20ms), heap do service worker pós-GC entre ciclos, dez sessões encerradas e as 40 requests capturadas uma única vez. |
 | Autostop de tempo | Uma request a cada 5s, aproximadamente; um evento real depois dos 10min confirma o encerramento com `hardLimitReason: time`. |
 | Sessões sucessivas | Três sessões completas de pelo menos 10min na mesma instância da extensão. Confere isolamento, persistência e ausência de sessões abertas ao final. |
 | Limite de tamanho | Depois da captura de rede, mensagens reais de console de 32KiB fazem a sessão atingir 50MiB. Há um teto de 1.900 mensagens para limitar a carga. |
 
 Os cenários de gravação comparam o ledger independente do servidor com as respostas recebidas pelo navegador, os IDs capturados pelo background, os registros do IndexedDB e os IDs retornados pelo adapter de replay de produção. Também conferem bodies, patches de duração, `endedAt`, FullSnapshot do rrweb, filas pendentes vazias e estado de debugging encerrado. A rota real de Replay recebe uma verificação visual de abertura do player; a paridade completa dos IDs usa o adapter, não uma varredura de todas as páginas da tabela.
 
-Os percentis usam ordenação nearest-rank de cinco amostras por ação principal; são detectores de regressão grosseira, não uma estimativa estatística robusta da população. A latência mede pointerdown até um frame após o conteúdo esperado existir e ter dimensões visíveis (proxy de feedback pintado), não apenas a duração de `locator.click()`.
+Os percentis usam ordenação nearest-rank de cinco amostras por ação principal; são detectores de regressão grosseira, não uma estimativa estatística robusta da população. Com cinco amostras (e uma para paginar/ordenar/filtrar/remover filtro), o p95 nearest-rank coincide com o máximo: o limite efetivo de cada ação é 250ms parado / 500ms durante captura, e o teto de máximo (500ms/1.000ms) fica como guarda para conjuntos maiores. A latência mede pointerdown até um frame após o conteúdo esperado existir e ter dimensões visíveis (proxy de feedback pintado), não apenas a duração de `locator.click()`.
 
 A instrumentação observa `IDBObjectStore.put` no service worker e registra quantidade, bytes JSON UTF-8, duração da request e conclusão da transação. Esses bytes estimam o volume serializado, não o tamanho físico em disco. O custo da serialização feita pelo observador aparece separado como `measurementOverheadMs`; as durações incluem o restante da instrumentação. Os contadores de mensagens incluem as consultas feitas pelo runner. `navigator.storage.estimate()` registra também a estimativa agregada do armazenamento da extensão; ela não é uma medição exata de bytes físicos de cada store.
 
-O CDP coleta heap do target e do service worker, métricas de tarefa do target e contadores de DOM no início, antes de parar e ao final. Não há medição isolada de CPU do service worker. As amostras de gravação não forçam GC; a verificação de heap/DOM da UI força GC depois de fechar Response. Falhas de persistência, erros engolidos pelo recorder e exceções não tratadas fazem o teste falhar mesmo se a interface parecer funcional.
+O CDP coleta heap do target e do service worker, métricas de tarefa do target e contadores de DOM no início, durante o tráfego, antes de parar e ao final. Não há medição isolada de CPU do service worker. As amostras de gravação não forçam GC; o cenário de ciclos de interceptação força GC no target e no service worker antes de comparar o heap pós-ciclo, e a verificação de heap/DOM da UI força GC depois de fechar Response. Qualquer `console.error` do service worker, falha de persistência, erro engolido pelo recorder ou exceção não tratada faz o teste falhar mesmo se a interface parecer funcional.
 
 ## Orçamentos e calibração
 
@@ -70,6 +71,10 @@ O CDP coleta heap do target e do service worker, métricas de tarefa do target e
 | UI: nós DOM após GC | Menos de 12.000 |
 | Gravação: stop e cada commit de sessão, inclusive auto-stop | Menos de 5.000ms |
 | Gravação: crescimento de heap de target e SW | Menos de 128MiB; 512MiB no cenário de tamanho |
+| Interceptação: `startDebugging` (attach + enable + auto-start) p95 | Menos de 1.000ms |
+| Interceptação: `stopDebugging` p95 | Menos de 5.000ms |
+| Interceptação: latência adicionada por request (p95, debugger ligado vs desligado) | Menos de 150ms |
+| Interceptação: crescimento de heap do SW pós-GC em 10 ciclos | Menos de 5MiB (< 500KiB por ciclo) |
 | Gravação: writes de requests | Até três puts por request, incluindo patches |
 | Gravação: bytes regravados de sessions | Menos de 20 vezes o maior payload nos curtos; 250 vezes por sessão nos longos |
 | Checkpoint durante tráfego contínuo | Mais writes de sessão ao fim do período ativo do que no início |
@@ -95,6 +100,8 @@ A gravação curta inicial preservou os 96 IDs em todas as etapas. Foram observa
 O cenário real de 30min passou localmente: três sessões de pelo menos 600.105ms, com 116 requests por sessão (348 no total), paridade de bodies/IDs e nenhum erro de persistência ou sessão órfã. Foram 702 commits de sessão, p95 de 2,5ms e máximo de 7,2ms. O heap do service worker passou de 1,78MiB para 2,69MiB (pico amostrado de 6,91MiB). Este ensaio usou o build com paginação/memoização e checkpoint de 1s; correções posteriores de classificação Unicode e tratamento de falha no flush não pertencem à carga exercitada. Os artefatos registram o hash exato do build. O cenário isolado de 10min compartilha o encerramento exercitado três vezes no ensaio de 30min.
 
 O cenário de tamanho também passou no build final: encerrou em 52.460.423 bytes estimados, com 1.662 eventos e 96 requests preservados. Foram cinco commits de sessão, máximo de 33,2ms, e nenhum erro de persistência. Os cenários curtos e de tamanho validam a revisão final; o soak de 30min registra separadamente a revisão descrita acima.
+
+O cenário de ciclos de interceptação passou localmente em macOS arm64 (Apple M4 Pro, Chromium 147): latência p95 de 22,2ms sem debugger e 43,8ms com debugger ligado (overhead p95 de 21,6ms), `startDebugging` p95 de 126,8ms, `stopDebugging` p95 de 33,5ms e crescimento de heap do service worker pós-GC de 510.040 bytes em 10 ciclos (média de ~51KB por ciclo). Os dez ciclos encerraram as dez sessões e capturaram as 40 requests uma única vez.
 
 O teste do Side Panel nativo também passou: recebeu request e duração ao vivo e, após fechar/reabrir, exibiu alteração feita diretamente no IndexedDB sem broadcast. Isso valida remontagem/resync; não comprova todas as transições de foco/visibilidade de uma instância que permanece aberta.
 

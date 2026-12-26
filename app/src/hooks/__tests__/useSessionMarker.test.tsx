@@ -1,5 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
+import type { ChromeEventMock } from '@/test/chromeEventMock';
 import type { SessionMarker } from '@/types/sessionMarker';
 import { useSessionMarker } from '../useSessionMarker';
 
@@ -38,11 +39,7 @@ describe('useSessionMarker', () => {
 			currentPageNavigatedAt: null,
 		};
 		(chrome.runtime.sendMessage as any).mockResolvedValueOnce({ sessionMarker: initial });
-
-		let listener: ((msg: any) => void) | undefined;
-		(chrome.runtime.onMessage.addListener as any).mockImplementationOnce((fn: any) => {
-			listener = fn;
-		});
+		const onMessage = chrome.runtime.onMessage as unknown as ChromeEventMock;
 
 		const { result } = renderHook(() => useSessionMarker());
 		await waitFor(() => expect(result.current).toEqual(initial));
@@ -52,7 +49,7 @@ describe('useSessionMarker', () => {
 			currentPageUrl: 'https://test.com',
 			currentPageNavigatedAt: 2000,
 		};
-		listener?.({ action: 'sessionMarkerUpdated', sessionMarker: updated });
+		onMessage.emit({ action: 'sessionMarkerUpdated', sessionMarker: updated });
 
 		await waitFor(() => expect(result.current).toEqual(updated));
 	});
@@ -71,5 +68,24 @@ describe('useSessionMarker', () => {
 		});
 
 		errSpy.mockRestore();
+	});
+
+	it('unmount remove o listener de runtime.onMessage', async () => {
+		(chrome.runtime.sendMessage as any).mockResolvedValueOnce({
+			sessionMarker: {
+				sessionStartedAt: 1000,
+				currentPageUrl: null,
+				currentPageNavigatedAt: null,
+			},
+		});
+		const onMessage = chrome.runtime.onMessage as unknown as ChromeEventMock;
+
+		const { unmount } = renderHook(() => useSessionMarker());
+		expect(onMessage.listenerCount()).toBe(1);
+		await Promise.resolve();
+
+		unmount();
+
+		expect(onMessage.listenerCount()).toBe(0);
 	});
 });

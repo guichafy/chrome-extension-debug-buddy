@@ -251,9 +251,11 @@ export class NetworkTimingTracker {
 		this.tryEmit(networkId);
 	}
 
-	discardByNetworkId(networkId: string | undefined): void {
-		if (!networkId) return;
+	discardByNetworkId(networkId: string | undefined): string | undefined {
+		if (!networkId) return undefined;
+		const fetchRequestId = this.entries.get(networkId)?.fetchRequestId;
 		this.entries.delete(networkId);
+		return fetchRequestId;
 	}
 
 	reset(): void {

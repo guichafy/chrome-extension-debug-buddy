@@ -157,6 +157,11 @@ interface RequestStageEffects {
 	delayMs?: number;
 }
 const requestStageEffects: Map<string, RequestStageEffects> = new Map();
+// Cap defensivo: se uma request alterada no Request stage nunca chegar ao
+// Response stage (redirect, abort, falha), a entry é podada por
+// Network.loadingFailed; ainda assim limitamos o tamanho para evitar
+// crescimento sem limite em sessões longas.
+const MAX_REQUEST_STAGE_EFFECTS = 2000;
 let allRequests: Record<string, InterceptedResponse> = {}; // Store all requests
 // Variáveis globais para rastrear abas
 let interceptorTabId: number | null = null;
@@ -1194,11 +1199,30 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 // chrome.webNavigation.onCommitted, eliminando a permissão `webNavigation`.
 // O probe já foi re-injetado pelo content_script via document_start; o
 // sendMessage apenas dispara o início do scan.
+// Navegação cross-document do main frame invalida qualquer pending do documento
+// anterior: o Chrome descarta as requests pausadas antigas e a UI não deve
+// mostrar fantasmas.
+function clearPendingRequestsOnNavigation(): void {
+	const pendingIds = new Set<string>([
+		...Object.keys(pendingResponses),
+		...pendingInterceptions.keys(),
+	]);
+	pendingResponses = {};
+	pendingInterceptions.clear();
+	requestStageEffects.clear();
+	for (const requestId of pendingIds) {
+		void patchRequest(requestId, { isWaiting: false }).catch((err) => {
+			console.warn(`[interception] falha ao limpar pending ${requestId} após navegação:`, err);
+		});
+	}
+}
+
 async function handleTopFrameNavigation(details: {
 	tabId: number;
 	url: string;
 	timeStamp: number;
 }): Promise<void> {
+	clearPendingRequestsOnNavigation();
 	// Não resetamos `recommendationEngine` nem `liveSnapshotByTab` aqui: o painel
 	// Live Insights deve acumular insights de todos os hosts visitados durante a
 	// sessão de interceptação. O dedup do engine (ruleId|host|path) já evita
@@ -2462,8 +2486,10 @@ async function startDebugging(specificTabId: number | null = null): Promise<bool
 	console.log(`Tentando anexar à aba ${tabId}`);
 
 	// Attach debugger to the tab
+	let attached = false;
 	try {
 		await chrome.debugger.attach({ tabId }, '1.3');
+		attached = true;
 		console.log(`Debugger attached to tab ${tabId}`);
 
 		// Reset do SessionMarker: nova sessão começa agora; "Página" zera até a
@@ -2579,16 +2605,95 @@ async function startDebugging(specificTabId: number | null = null): Promise<bool
 		return true;
 	} catch (error) {
 		console.error('Error attaching debugger:', error);
+		if (attached && tabId !== null) {
+			try {
+				await stopRecordingForTab(tabId);
+			} catch (stopErr) {
+				console.warn('[session] auto-stop após falha no start falhou:', stopErr);
+			}
+			try {
+				await chrome.debugger.detach({ tabId });
+			} catch (detachError) {
+				if (!isDebuggerDetachedError(detachError)) {
+					console.warn('Falha ao desanexar debugger após erro no start:', detachError);
+				}
+			}
+			cleanupLocalSessionState();
+		}
 		throw error;
 	}
+}
+
+let externalDetachCleanup: Promise<void> | null = null;
+
+function isDebuggerDetachedError(error: unknown): boolean {
+	const message = getErrorMessage(error).toLowerCase();
+	return (
+		message.includes('debugger is not attached') ||
+		message.includes('not attached to the tab') ||
+		message.includes('no tab with id') ||
+		message.includes('the tab was closed')
+	);
+}
+
+// Encerra qualquer sessão de gravação ativa associada à tab. Usado tanto pelo
+// stopDebugging (com debugger ainda anexado) quanto pelo detach externo.
+// stopSession é idempotente; se a sessão já foi parada (usuário clicou
+// "Parar Gravação" sozinho — fluxo legado), o segundo call no-op.
+async function stopRecordingForTab(tabId: number): Promise<void> {
+	const activeSession = await recorder.getActiveByTab(tabId);
+	if (!activeSession) return;
+	try {
+		await chrome.debugger.sendCommand({ tabId }, 'Runtime.disable');
+		await chrome.debugger.sendCommand({ tabId }, 'Log.disable');
+	} catch {
+		// Debugger pode ter sido detached por outro caminho — ignorar.
+	}
+	try {
+		await chrome.tabs.sendMessage(tabId, { action: '__rrweb_stop' });
+	} catch {
+		// Tab pode ter fechado.
+	}
+	try {
+		await chrome.tabs.sendMessage(tabId, { action: 'probeIdle' });
+	} catch {
+		// Tab pode ter fechado.
+	}
+	await recorder.stopSession(activeSession.id);
+	broadcastRecordingState({ tabId, active: false, sessionId: activeSession.id });
+}
+
+// Reset puro do estado em memória da sessão. Não emite comandos CDP: pode ser
+// chamado depois de um detach externo ou de uma falha no meio do stop.
+function cleanupLocalSessionState(): void {
+	chrome.debugger.onEvent.removeListener(debuggerEventListener);
+	isDebugging = false;
+	attachedTabId = null;
+	pendingResponses = {};
+	// Phase 5/7: limpa as filas dual-stage no detach. O loop de release do
+	// stopDebugging já chamou `continueRequest` em cada entry; no detach
+	// externo o próprio Chrome retoma as requests pausadas.
+	pendingInterceptions.clear();
+	requestStageEffects.clear();
+	// Cancela timers pendentes — qualquer patchRequest após detach cairia em
+	// allRequests undefined.
+	for (const t of pendingTimingTimers.values()) clearTimeout(t);
+	pendingTimingTimers.clear();
+	pendingTimingPatches.clear();
+	timingTracker.reset();
+	allRequests = {};
 }
 
 // Stop debugging
 async function stopDebugging(): Promise<boolean> {
 	if (!isDebugging || attachedTabId === null) {
+		if (externalDetachCleanup) await externalDetachCleanup;
 		console.log('Not currently debugging');
 		return true;
 	}
+
+	const tabId = attachedTabId;
+	let stopError: unknown = null;
 
 	try {
 		// Continue any pending requests before disabling. Cobrimos os dois Maps:
@@ -2605,91 +2710,80 @@ async function stopDebugging(): Promise<boolean> {
 				await releasePending(requestId);
 				console.log(`Continued pending request ${requestId} before stopping`);
 			} catch (error) {
-				console.error(`Error continuing request ${requestId}:`, error);
+				if (isDebuggerDetachedError(error)) {
+					console.log(`Request ${requestId} já não estava pausada (debugger detached)`);
+				} else {
+					console.error(`Error continuing request ${requestId}:`, error);
+				}
+			}
+			// A UI precisa parar de mostrar a request como pendente antes de
+			// `cleanupLocalSessionState` zerar `allRequests`.
+			try {
+				await patchRequest(requestId, { isWaiting: false });
+			} catch (patchError) {
+				console.warn(
+					`[interception] falha ao marcar ${requestId} como não pendente no stop:`,
+					patchError,
+				);
 			}
 		}
 
 		// Disable Fetch domain
-		await chrome.debugger.sendCommand({ tabId: attachedTabId }, 'Fetch.disable');
+		await chrome.debugger.sendCommand({ tabId }, 'Fetch.disable');
 		console.log('Fetch domain disabled');
 
 		// Disable Page domain (não bloqueia se já estava desabilitado).
 		try {
-			await chrome.debugger.sendCommand({ tabId: attachedTabId }, 'Page.disable');
+			await chrome.debugger.sendCommand({ tabId }, 'Page.disable');
 		} catch (error) {
-			console.error('Erro ao desabilitar Page domain:', error);
+			if (!isDebuggerDetachedError(error)) {
+				console.error('Erro ao desabilitar Page domain:', error);
+			}
 		}
 
 		// Disable network tracking
-		await chrome.debugger.sendCommand({ tabId: attachedTabId }, 'Network.disable');
+		await chrome.debugger.sendCommand({ tabId }, 'Network.disable');
 		console.log('Network tracking disabled');
-
+	} catch (error) {
+		if (isDebuggerDetachedError(error)) {
+			console.log('Debugger já estava desanexado ao parar:', getErrorMessage(error));
+		} else {
+			stopError = error;
+			console.error('Error stopping debugging:', error);
+		}
+	} finally {
 		// --- Acoplamento gravação ↔ interceptação (Bug 1) ---
-		// Encerra qualquer sessão ativa associada à tab antes de detacharmos.
-		// stopSession é idempotente; se a sessão já foi parada (usuário clicou
-		// "Parar Gravação" sozinho — fluxo legado), o segundo call no-op.
+		// Encerra qualquer sessão ativa associada à tab antes de detacharmos,
+		// mesmo quando um comando CDP falhou no try acima.
 		try {
-			const activeSession = await recorder.getActiveByTab(attachedTabId);
-			if (activeSession) {
-				try {
-					await chrome.debugger.sendCommand({ tabId: attachedTabId }, 'Runtime.disable');
-					await chrome.debugger.sendCommand({ tabId: attachedTabId }, 'Log.disable');
-				} catch {
-					// Debugger pode ter sido detached por outro caminho — ignorar.
-				}
-				try {
-					await chrome.tabs.sendMessage(attachedTabId, { action: '__rrweb_stop' });
-				} catch {
-					// Tab pode ter fechado.
-				}
-				try {
-					await chrome.tabs.sendMessage(attachedTabId, { action: 'probeIdle' });
-				} catch {
-					// Tab pode ter fechado.
-				}
-				await recorder.stopSession(activeSession.id);
-				broadcastRecordingState({
-					tabId: attachedTabId,
-					active: false,
-					sessionId: activeSession.id,
-				});
-			}
+			await stopRecordingForTab(tabId);
 		} catch (err) {
 			console.warn('[session] auto-stop de gravação falhou:', err);
 		}
 
-		// Detach debugger
-		await chrome.debugger.detach({ tabId: attachedTabId });
-		console.log(`Debugger detached from tab ${attachedTabId}`);
-
-		// Remove event listener
-		chrome.debugger.onEvent.removeListener(debuggerEventListener);
-
-		// Reset global state. `timingTracker.reset()` antes de zerar `allRequests`
-		// fecha a janela em que callbacks pendentes (onDurationReady/onMetricsReady)
-		// poderiam chamar `patchRequest` e cair em `allRequests[id] === undefined`.
+		// Marca flags antes do detach para que o onDetach disparado pelo nosso
+		// próprio detach não dispare o cleanup externo em duplicidade.
 		isDebugging = false;
 		attachedTabId = null;
-		pendingResponses = {};
-		// Phase 5/7: limpa as filas dual-stage no detach. O loop acima já chamou
-		// `continueRequest` em cada entry, então o CDP-side está consistente.
-		// Zeramos aqui pra evitar UI mostrando pendings órfãs no próximo start.
-		pendingInterceptions.clear();
-		requestStageEffects.clear();
-		// Cancela timers pendentes — qualquer patchRequest após detach cairia em
-		// allRequests undefined.
-		for (const t of pendingTimingTimers.values()) clearTimeout(t);
-		pendingTimingTimers.clear();
-		pendingTimingPatches.clear();
-		timingTracker.reset();
-		allRequests = {};
 
-		console.log('Debugging stopped successfully');
-		return true;
-	} catch (error) {
-		console.error('Error stopping debugging:', error);
-		throw error;
+		try {
+			await chrome.debugger.detach({ tabId });
+			console.log(`Debugger detached from tab ${tabId}`);
+		} catch (error) {
+			if (isDebuggerDetachedError(error)) {
+				console.log('Debugger já estava desanexado:', getErrorMessage(error));
+			} else {
+				if (stopError === null) stopError = error;
+				console.error('Error detaching debugger:', error);
+			}
+		}
+
+		cleanupLocalSessionState();
 	}
+
+	if (stopError !== null) throw stopError;
+	console.log('Debugging stopped successfully');
+	return true;
 }
 
 function debuggerEventListener(
@@ -2723,7 +2817,28 @@ function debuggerEventListener(
 	}
 
 	if (message.startsWith('Network.')) {
-		timingTracker.handleNetworkEvent(message, params);
+		if (message === 'Network.loadingFailed') {
+			// Descarta o snapshot de requestModify e eventuais pendências de
+			// breakpoint da request que falhou — nenhuma delas poderá ser resolvida.
+			const failedFetchRequestId = timingTracker.discardByNetworkId(params?.requestId);
+			if (failedFetchRequestId) {
+				requestStageEffects.delete(failedFetchRequestId);
+				const hadPending =
+					pendingInterceptions.delete(failedFetchRequestId) ||
+					Object.hasOwn(pendingResponses, failedFetchRequestId);
+				if (hadPending) {
+					delete pendingResponses[failedFetchRequestId];
+					void patchRequest(failedFetchRequestId, { isWaiting: false }).catch((err) => {
+						console.warn(
+							`[interception] falha ao limpar pending ${failedFetchRequestId} após loadingFailed:`,
+							err,
+						);
+					});
+				}
+			}
+		} else {
+			timingTracker.handleNetworkEvent(message, params);
+		}
 		return;
 	}
 
@@ -3077,7 +3192,18 @@ async function handleRequestPaused(params: any): Promise<void> {
 		} else {
 			// Segue (ou seguirá, após o breakpoint) para a rede: o Response stage
 			// consome estes efeitos ao persistir.
+			if (
+				requestStageEffects.size >= MAX_REQUEST_STAGE_EFFECTS &&
+				!requestStageEffects.has(requestId)
+			) {
+				const oldest = requestStageEffects.keys().next().value;
+				if (oldest !== undefined) requestStageEffects.delete(oldest);
+			}
 			requestStageEffects.set(requestId, effects);
+			// Linka o fetchId já no Request stage para que Network.loadingFailed
+			// localize e pode estes efeitos (e a pendência do breakpoint) se a
+			// request morrer antes da resposta.
+			timingTracker.linkFetchId(networkId, requestId);
 		}
 		return;
 	}
@@ -3509,11 +3635,26 @@ async function runAdvancedTransformInOffscreen(
 
 // Handle debugger detached event
 chrome.debugger.onDetach.addListener((debuggeeId: chrome.debugger.Debuggee, reason: string) => {
-	if (debuggeeId.tabId === attachedTabId) {
-		console.log(`Debugger detached: ${reason}`);
-		isDebugging = false;
-		attachedTabId = null;
-	}
+	const tabId = attachedTabId;
+	if (tabId === null || debuggeeId.tabId !== tabId) return;
+	console.log(`Debugger detached: ${reason}`);
+	isDebugging = false;
+	attachedTabId = null;
+	// Detach externo (usuário fechou a aba, cancelou a infobar, crash) não
+	// passa pelo stopDebugging: precisamos encerrar a gravação e limpar o
+	// estado local aqui para não deixar sessão zumbi/Maps órfãos.
+	const cleanup = (async () => {
+		try {
+			await stopRecordingForTab(tabId);
+		} catch (err) {
+			console.warn('[session] auto-stop de gravação após detach falhou:', err);
+		}
+		cleanupLocalSessionState();
+	})();
+	externalDetachCleanup = cleanup;
+	void cleanup.finally(() => {
+		if (externalDetachCleanup === cleanup) externalDetachCleanup = null;
+	});
 });
 
 // --- helpers de teste (não usar em produção) ---
@@ -3521,3 +3662,4 @@ export const _testStartDebugging = startDebugging;
 export const _testStopDebugging = stopDebugging;
 export const _testPersistRequest = persistRequest;
 export const _testPatchRequest = patchRequest;
+export const _testPendingRequestModifiedSize = () => requestStageEffects.size;

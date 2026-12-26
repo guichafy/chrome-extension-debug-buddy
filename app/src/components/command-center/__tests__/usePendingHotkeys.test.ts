@@ -134,4 +134,19 @@ describe('usePendingHotkeys', () => {
 		const e2 = dispatchKey('Escape');
 		expect(e2.defaultPrevented).toBe(false);
 	});
+
+	test('unmount remove o listener de keydown da janela', () => {
+		const handlers = baseHandlers();
+		const removeSpy = vi.spyOn(window, 'removeEventListener');
+		const { unmount } = renderHook(() =>
+			usePendingHotkeys({ enabled: true, navEnabled: true, ...handlers }),
+		);
+
+		unmount();
+
+		expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function));
+		removeSpy.mockRestore();
+		dispatchKey('a');
+		expect(handlers.onApprove).not.toHaveBeenCalled();
+	});
 });

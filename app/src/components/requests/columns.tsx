@@ -1,6 +1,6 @@
 'use client';
 
-import { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '@tanstack/react-table';
 import { ArrowUpDown, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +21,7 @@ import { getRequestState } from '@/lib/requestState';
 import { getAppliedTypeBadgeMeta, getAppliedTypes } from '@/lib/appliedType';
 import { cn } from '@/lib/utils';
 
+import type { RequestTableFeatures } from './tableFeatures';
 import { getRequestTableLabels } from './tableLabels';
 
 // Tipo para representar uma requisição
@@ -34,7 +35,11 @@ export type RequestRow = {
 // que o `truncate` use exatamente a largura da TD.
 const URL_COLUMN_WIDTH = 500;
 
-export const columns: ColumnDef<RequestRow>[] = [
+// `accessorKey` nas colunas abaixo serve só de ID: os campos ficam em
+// `row.request`, então o valor lido pela tabela é sempre `undefined`. Com o
+// `sortUndefined` padrão, o TanStack trata duas linhas `undefined` como empate e
+// nem chama o `sortFn`. `sortUndefined: false` deixa a decisão com o comparador.
+export const columns: ColumnDef<RequestTableFeatures, RequestRow>[] = [
 	// Coluna "Tipo" (primeira da tabela): exibe os tipos de regra efetivamente
 	// aplicados (Proxy/Mock/Transform/Breakpoint/Latência). Pode haver mais de
 	// um por request (ex: Mock+Latência) — badges icon-only + tooltip preservam
@@ -55,7 +60,7 @@ export const columns: ColumnDef<RequestRow>[] = [
 				</Button>
 			);
 		},
-		sortingFn: (rowA, rowB) => {
+		sortFn: (rowA, rowB) => {
 			const a = getAppliedTypes(rowA.original.request)[0];
 			const b = getAppliedTypes(rowB.original.request)[0];
 			return (a ?? 'proxy').localeCompare(b ?? 'proxy');
@@ -126,7 +131,8 @@ export const columns: ColumnDef<RequestRow>[] = [
 				</Button>
 			);
 		},
-		sortingFn: (rowA, rowB) => {
+		sortUndefined: false,
+		sortFn: (rowA, rowB) => {
 			const timestampA = rowA.original.request.timestamp;
 			const timestampB = rowB.original.request.timestamp;
 			return timestampA - timestampB;
@@ -162,7 +168,8 @@ export const columns: ColumnDef<RequestRow>[] = [
 				</Button>
 			);
 		},
-		sortingFn: (rowA, rowB) => {
+		sortUndefined: false,
+		sortFn: (rowA, rowB) => {
 			return compareDurations(rowA.original.request.duration, rowB.original.request.duration);
 		},
 		cell: ({ row }) => {
@@ -196,7 +203,7 @@ export const columns: ColumnDef<RequestRow>[] = [
 				</Button>
 			);
 		},
-		sortingFn: (rowA, rowB) => {
+		sortFn: (rowA, rowB) => {
 			const a = rowA.original.request.networkTiming?.transferSize;
 			const b = rowB.original.request.networkTiming?.transferSize;
 			if (a === undefined && b === undefined) return 0;
@@ -246,7 +253,8 @@ export const columns: ColumnDef<RequestRow>[] = [
 				</Button>
 			);
 		},
-		sortingFn: (rowA, rowB) => {
+		sortUndefined: false,
+		sortFn: (rowA, rowB) => {
 			const methodA = rowA.original.request.method ?? '';
 			const methodB = rowB.original.request.method ?? '';
 			return methodA.localeCompare(methodB);
@@ -275,7 +283,8 @@ export const columns: ColumnDef<RequestRow>[] = [
 				</Button>
 			);
 		},
-		sortingFn: (rowA, rowB) => {
+		sortUndefined: false,
+		sortFn: (rowA, rowB) => {
 			const urlA = rowA.original.request.url.toLowerCase();
 			const urlB = rowB.original.request.url.toLowerCase();
 			return urlA.localeCompare(urlB);
@@ -318,7 +327,8 @@ export const columns: ColumnDef<RequestRow>[] = [
 				</Button>
 			);
 		},
-		sortingFn: (rowA, rowB) => {
+		sortUndefined: false,
+		sortFn: (rowA, rowB) => {
 			const statusA = rowA.original.request.status;
 			const statusB = rowB.original.request.status;
 			if (typeof statusA !== 'number' && typeof statusB !== 'number') return 0;

@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import type { InterceptedResponse } from '../../src/types/intercepted';
 import type { Message, MessageResponse } from '../../src/types/messages';
 import { getExtensionId, launchExtensionContext } from '../helpers/extension';
+import { stopTracingSafely } from './measurements';
 import { startRecordingFixture } from './recordingFixture';
 import {
 	attachNativePanel,
@@ -364,7 +365,7 @@ test('Side Panel nativo: mensagens ao vivo e resync de IDB após fechar/reabrir'
 				path: file,
 				contentType: 'application/json',
 			});
-			await context.tracing.stop({ path: testInfo.outputPath('native-panel-first-run-trace.zip') });
+			await stopTracingSafely(context, testInfo.outputPath('native-panel-first-run-trace.zip'));
 		} finally {
 			try {
 				await context.close();
