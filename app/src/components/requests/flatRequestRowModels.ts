@@ -1,22 +1,32 @@
-import { createRow, type Row, type RowModel, type Table } from '@tanstack/react-table';
+import {
+	type Column,
+	constructRow,
+	type Row,
+	type RowModel,
+	type Table,
+	type TableFeatures,
+} from '@tanstack/react-table';
 import type { InterceptedResponse } from '@/types/intercepted';
 import type { RequestRow } from './columns';
 
 /**
  * Modelo exclusivo da tabela plana de requests, com IDs estáveis e dados imutáveis.
- * Usa createRow público para manter os recursos/células do TanStack. Cada linha
+ * Usa constructRow público para manter os recursos/células do TanStack. Cada linha
  * captura seu índice nos accessors: mudança de posição também exige recriação.
  * Chaves fracas conservam linhas temporariamente filtradas enquanto o histórico
  * possui os objetos originais, sem impedir coleta após excluir/limpar histórico.
  * O modelo público contém somente o dataset atual. Dataset vazio descarta o
  * cache inteiro, mesmo se o render anterior ainda retiver os objetos originais.
  */
-export function getStableFlatCoreRowModel<T extends { id: string }>() {
-	return (table: Table<T>): (() => RowModel<T>) => {
-		let previousData: T[] | undefined;
-		let previousColumns: ReturnType<Table<T>['getAllLeafColumns']> | undefined;
-		let cachedRows = new WeakMap<T, Row<T>>();
-		let model: RowModel<T> = { rows: [], flatRows: [], rowsById: {} };
+export function getStableFlatCoreRowModel<
+	TFeatures extends TableFeatures,
+	T extends { id: string },
+>() {
+	return (table: Table<TFeatures, T>): (() => RowModel<TFeatures, T>) => {
+		let previousData: ReadonlyArray<T> | undefined;
+		let previousColumns: Column<TFeatures, T, unknown>[] | undefined;
+		let cachedRows = new WeakMap<T, Row<TFeatures, T>>();
+		let model: RowModel<TFeatures, T> = { rows: [], flatRows: [], rowsById: {} };
 		return () => {
 			if (table.options.getSubRows) {
 				throw new Error('Modelo de requests aceita somente linhas planas.');
@@ -25,17 +35,17 @@ export function getStableFlatCoreRowModel<T extends { id: string }>() {
 			const columns = table.getAllLeafColumns();
 			if (data === previousData && columns === previousColumns) return model;
 			if (columns !== previousColumns || data.length === 0) {
-				cachedRows = new WeakMap<T, Row<T>>();
+				cachedRows = new WeakMap<T, Row<TFeatures, T>>();
 			}
-			const rows: Row<T>[] = [];
-			const rowsById: Record<string, Row<T>> = Object.create(null);
+			const rows: Row<TFeatures, T>[] = [];
+			const rowsById: Record<string, Row<TFeatures, T>> = Object.create(null);
 			for (let index = 0; index < data.length; index++) {
 				const original = data[index];
 				const previous = cachedRows.get(original);
 				const row =
 					previous && previous.index === index
 						? previous
-						: createRow(table, original.id, original, index, 0);
+						: constructRow(table, original.id, original, index, 0);
 				rows.push(row);
 				rowsById[row.id] = row;
 				cachedRows.set(original, row);

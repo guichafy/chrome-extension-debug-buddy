@@ -1,12 +1,7 @@
-import {
-	createTable,
-	getCoreRowModel,
-	getFilteredRowModel,
-	getPaginationRowModel,
-	getSortedRowModel,
-	type ColumnDef,
-} from '@tanstack/react-table';
-import { createRequestRowsCache, getStableFlatCoreRowModel } from '../flatRequestRowModels';
+import { type ColumnDef, createCoreRowModel, useTable } from '@tanstack/react-table';
+import { renderHook } from '@testing-library/react';
+import { createRequestRowsCache } from '../flatRequestRowModels';
+import { requestTableFeatures, type RequestTableFeatures } from '../tableFeatures';
 import type { InterceptedResponse } from '@/types/intercepted';
 
 interface Datum {
@@ -17,30 +12,32 @@ interface Datum {
 const a: Datum = { id: 'a', value: 3, name: 'três' };
 const b: Datum = { id: 'b', value: 1, name: 'um' };
 const c: Datum = { id: 'c', value: 1, name: 'outro' };
-const columns: ColumnDef<Datum>[] = [
-	{ accessorKey: 'value', sortingFn: 'basic' },
+const columns: ColumnDef<RequestTableFeatures, Datum>[] = [
+	{ accessorKey: 'value', sortFn: 'basic' },
 	{ accessorKey: 'name' },
 	{ id: 'position', accessorFn: (_, index) => index },
 ];
 
+const stockFeatures: RequestTableFeatures = {
+	...requestTableFeatures,
+	coreRowModel: createCoreRowModel(),
+};
+
 function makeTable(data = [a, b, c], stock = false, definitions = columns) {
-	const table = createTable<Datum>({
-		data,
-		columns: definitions,
-		getRowId: (row) => row.id,
-		getCoreRowModel: stock ? getCoreRowModel() : getStableFlatCoreRowModel(),
-		getSortedRowModel: getSortedRowModel(),
-		getFilteredRowModel: getFilteredRowModel(),
-		getPaginationRowModel: getPaginationRowModel(),
-		onStateChange: () => {},
-		renderFallbackValue: null,
-		state: {
-			sorting: [{ id: 'value', desc: false }],
-			columnFilters: [],
-			pagination: { pageIndex: 0, pageSize: 2 },
-		},
-	});
-	return table;
+	const { result } = renderHook(() =>
+		useTable({
+			features: stock ? stockFeatures : requestTableFeatures,
+			data,
+			columns: definitions,
+			getRowId: (row) => row.id,
+			state: {
+				sorting: [{ id: 'value', desc: false }],
+				columnFilters: [],
+				pagination: { pageIndex: 0, pageSize: 2 },
+			},
+		}),
+	);
+	return result.current;
 }
 
 test('reutiliza linhas e caches inalterados, substituindo somente a request modificada', () => {
@@ -148,9 +145,9 @@ test.each([false, -1, 1, 'first', 'last'] as const)(
 	(sortUndefined) => {
 		for (const desc of [false, true]) {
 			for (const invertSorting of [false, true]) {
-				const definitions: ColumnDef<Datum>[] = [
-					{ accessorKey: 'value', sortingFn: 'basic', sortUndefined, invertSorting },
-					{ accessorKey: 'name', sortingFn: 'alphanumeric' },
+				const definitions: ColumnDef<RequestTableFeatures, Datum>[] = [
+					{ accessorKey: 'value', sortFn: 'basic', sortUndefined, invertSorting },
+					{ accessorKey: 'name', sortFn: 'alphanumeric' },
 				];
 				const data = [a, { id: 'missing', value: undefined, name: 'sem' }, b, c];
 				const actual = makeTable(data, false, definitions);

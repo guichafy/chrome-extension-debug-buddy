@@ -16,10 +16,10 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v7
-      - name: Use Node.js 24
+      - name: Use Node.js 26
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: '^26.13.0' # mínimo exigido pelo semantic-release 26
           cache: 'npm'
           cache-dependency-path: app/package-lock.json
       - name: Install dependencies
