@@ -14,8 +14,8 @@ When the React UI wrote intercepted requests to IndexedDB, navigating between ro
 ## Decision
 
 1. **Background as Sole Writer for Captured Traffic & Sessions**:
-   - `app/src/entrypoints/background.ts` persists every request through `persistRequest` / `patchRequest` into IndexedDB (`debugger-extension-db`) and broadcasts `newRequest` / `requestUpdated` deltas to UI views.
-   - `useAllRequests` is strictly a **read-only** consumer (initial snapshot from IndexedDB + batched 50ms live updates + periodic resync).
+   - `app/src/entrypoints/requestPersistence.ts` (used by `background.ts`) persists every request through `persistRequest` / `patchRequest` into IndexedDB (`debugger-extension-db`) and broadcasts `newRequest` / `requestUpdated` deltas to UI views.
+   - `useAllRequests` is strictly a **read-only** consumer (initial snapshot from IndexedDB + batched 50ms live updates + coalesced resync on visibility, focus, window focus, and tab activation transitions).
 2. **`chrome.storage.local` for Small Configuration State**:
    - Holds `rules`, `targetTabInfo`, `uiLanguage`, and privacy settings.
    - UI hooks (`useRules`, `LanguageSwitcher`) write configuration directly; background and other extension views subscribe to `chrome.storage.onChanged` for zero-restart synchronization.
@@ -32,5 +32,5 @@ When the React UI wrote intercepted requests to IndexedDB, navigating between ro
 
 ## Guardrails & Verification
 
-- Request lifecycle & persistence tests: `app/src/entrypoints/__tests__/background.lifecycle.test.ts`, `app/src/hooks/__tests__/useAllRequests.test.ts`.
+- Request lifecycle & persistence tests: `app/src/entrypoints/__tests__/background.lifecycle.test.ts`, `app/src/hooks/__tests__/useAllRequests.batching.test.ts`, `app/src/hooks/__tests__/useAllRequests.resync.test.ts`.
 - Native Side Panel resync & high-volume budgets: `app/e2e/performance/native-panel.spec.ts`, `app/e2e/performance/ui.spec.ts`, `app/e2e/performance/recording.spec.ts`.

@@ -10,7 +10,7 @@ Debug Buddy is a Manifest V3 Chrome extension spanning five runtime contexts:
 |---|---|---|
 | **Service Worker (Background)** | `app/src/entrypoints/background.ts` | Single authority for CDP attachment, interception pipeline, session recording orchestration, and IndexedDB writes. |
 | **Extension UI (Tab & Side Panel)** | `app/options.html` (`entrypoints/options/main.tsx`), `app/sidepanel.html` (`entrypoints/sidepanel/main.tsx`) | Shared React 19 app (`src/routes.tsx`). Options opens via toolbar action click or extension options; Side Panel runs docked in Chrome's native side panel. |
-| **Offscreen Document + Sandbox** | `app/offscreen.html`, `app/sandbox.html` | Executes user-authored advanced JS transform scripts inside a sandboxed iframe (MV3 service workers forbid `eval`/unsafe code execution). |
+| **Offscreen Document + Sandbox** | `app/offscreen.html`, `app/sandbox.html` | Executes user-authored advanced JS transform scripts inside a sandboxed iframe (`IFRAME_SCRIPTING` reason; MV3 service workers forbid `eval`/unsafe code execution). Created on demand and closed via `chrome.offscreen.closeDocument()` when debugging ends, rules no longer need it, or after 30s idle. |
 | **Page Probe (`MAIN` + `ISOLATED`)** | `app/src/probe/main.ts`, `app/src/probe/bridge.ts` | Detects technologies (lean catalog) and navigation/XHR signals in the target page; stays idle until analysis starts for that tab. |
 | **Session Recorder (`ISOLATED`)** | `app/src/probe/rrwebRecorder.ts` | Captures DOM snapshots/mutations via `rrweb` when recording is enabled during analysis. |
 
@@ -91,7 +91,7 @@ Valid `Action.type` values: `'requestModify' | 'responseModify' | 'requestDelay'
   - Background is the **sole writer** for requests (`persistRequest`, `patchRequest`) and session recordings.
   - A session stores in `captureRedaction` the redaction settings that applied at the start of the recording and each change made during it. Redaction runs at capture time, so later settings do not change a stored session.
   - The UI reads a session directly from IndexedDB to generate its `.dbsession` export, which avoids the extension message size limit. Import still goes through a message to the background.
-  - `useAllRequests` is a **pure reader**: loads from IndexedDB on mount, applies `newRequest` / `requestUpdated` broadcasts (batched in 50ms windows), and resyncs periodically.
+  - `useAllRequests` is a **pure reader**: loads from IndexedDB on mount, applies `newRequest` / `requestUpdated` broadcasts (batched in 50ms windows), and resyncs from IndexedDB on `visibilitychange`, `window.focus`, `chrome.windows.onFocusChanged`, and `chrome.tabs.onActivated` transitions (coalesced in 50ms windows to cover the native Side Panel).
 
 ## 5. Messaging Contract
 
@@ -111,7 +111,7 @@ All UI ↔ background action types live in `app/src/types/messages.ts`.
 - Legacy redirects: `/pending` → `/command-center?filter=state:pending`; `/requests` & `/request-history` → `/command-center`.
 
 Key source directories under `app/src/`:
-- `entrypoints/` — `background.ts`, `options/`, `sidepanel/`, `offscreen/`, `sandbox/`.
+- `entrypoints/` — `background.ts` (plus sibling modules `backgroundState.ts`, `debugLifecycle.ts`, `requestPersistence.ts`, `offscreenTransform.ts`), `options/`, `sidepanel/`, `offscreen/`, `sandbox/`.
 - `pages/`, `components/`, `hooks/` — React UI (shadcn/ui primitives in `components/ui/`, Tailwind CSS v4 tokens in `styles/globals.css`).
 - `domain/` — pure domain logic (HTTP semantics, JSON patcher, rule matching/reachability/presets/IO, modification diff, transform execution).
 - `lib/` — shared services (`indexedDB`, `networkTiming`, `interceptionPipeline`, `filterMatching`, `insights/`, `session/`).
@@ -142,6 +142,6 @@ Chrome's React Developer Tools extension cannot inspect `chrome-extension://` pa
 ## 8. Testing & Validation
 
 - **Unit/Component (`npm test`)**: Vitest + jsdom (`app/vitest.setup.ts` mocks `chrome.*`, `fake-indexeddb`, Radix DOM APIs, and initializes i18n synchronously in `pt-BR` with missing keys throwing).
-- **Extension Shape (`npm run lint:ext`)**: `app/scripts/validate-extension.mjs` validates `dist/manifest.json`, entrypoints, icons, `web_accessible_resources`, CWS version format, permissions, and walks the static import graph to guarantee `i18next` never leaks into `background.js` or content scripts.
+- **Extension Shape (`npm run lint:ext`)**: `app/scripts/validate-extension.mjs` validates `dist/manifest.json`, entrypoints, icons, `web_accessible_resources`, CWS version format, permissions, walks the static import graph to guarantee `i18next` never leaks into `background.js` or content scripts, and blocks `_test*` test-only helpers from leaking into `src/entrypoints/background.ts` or `dist/background.js`.
 - **E2E (`npm run e2e`)**: Playwright against built `app/dist/` in full Chromium (`headless: false`; Linux CI uses `xvfb-run`). Pins `uiLanguage: 'pt-BR'` by default and emits visual evidence PNGs into `app/e2e/evidence/`.
 - **Performance (`npm run perf` / `perf:soak`)**: Real-Chromium latency, heap, DOM node, and recording integrity budgets — see [`docs/performance.md`](performance.md).

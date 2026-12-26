@@ -35,6 +35,7 @@ function applyChanges(previous: Record<string, InterceptedResponse>, changes: Re
 }
 
 const UPDATE_WINDOW_MS = 50;
+const RESYNC_COALESCE_MS = 50;
 
 // Hook puramente reativo: o background é a fonte de verdade da persistência
 // (`background.ts` grava no IndexedDB ao receber Fetch.requestPaused, mock,
@@ -59,11 +60,38 @@ export function useAllRequests() {
 	const detailVersion = useRef(0);
 	const pendingChanges = useRef<RequestChange[]>([]);
 	const updateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const resyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const currentWindowIdRef = useRef<number | null>(null);
+
+	// Descobre o windowId da janela hospedeira (funciona tanto em aba regular
+	// quanto no Chrome Side Panel nativo). Usado para filtrar `tabs.onActivated`
+	// e `windows.onFocusChanged` apenas para a janela onde esta UI está visível.
+	useEffect(() => {
+		let cancelled = false;
+		chrome.windows
+			.getCurrent()
+			.then((win) => {
+				if (!cancelled && typeof win?.id === 'number') {
+					currentWindowIdRef.current = win.id;
+				}
+			})
+			.catch((err) => {
+				console.error('Erro ao obter janela atual da extensão:', err);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
 	const cancelPendingChanges = useCallback(() => {
 		if (updateTimer.current !== null) clearTimeout(updateTimer.current);
 		updateTimer.current = null;
 		pendingChanges.current = [];
+	}, []);
+
+	const cancelPendingResync = useCallback(() => {
+		if (resyncTimer.current !== null) clearTimeout(resyncTimer.current);
+		resyncTimer.current = null;
 	}, []);
 
 	const enqueueChange = useCallback((change: RequestChange) => {
@@ -115,6 +143,14 @@ export function useAllRequests() {
 		}
 	}, [cancelPendingChanges]);
 
+	const scheduleResync = useCallback(() => {
+		if (resyncTimer.current !== null) return;
+		resyncTimer.current = setTimeout(() => {
+			resyncTimer.current = null;
+			void reloadFromDB();
+		}, RESYNC_COALESCE_MS);
+	}, [reloadFromDB]);
+
 	const getRequestDetails = useCallback(
 		async (requestId: string) => {
 			const version = ++detailVersion.current;
@@ -159,6 +195,7 @@ export function useAllRequests() {
 			activeRead.current = null;
 			setLoading(false);
 			cancelPendingChanges();
+			cancelPendingResync();
 			setAllRequests(applyChanges({}, changes));
 			clearCurrentRequest();
 			setHistoryError(null);
@@ -171,7 +208,7 @@ export function useAllRequests() {
 		} finally {
 			if (activeClear.current === changes) activeClear.current = null;
 		}
-	}, [clearCurrentRequest, cancelPendingChanges]);
+	}, [clearCurrentRequest, cancelPendingChanges, cancelPendingResync]);
 
 	const filteredRequests = useMemo(() => {
 		if (filters.length === 0) return allRequests;
@@ -195,25 +232,65 @@ export function useAllRequests() {
 		};
 		chrome.runtime.onMessage.addListener(messageListener);
 
-		// Safety-net: re-fetch quando a tab volta a ser visible. Cobre o gap em que
-		// service worker reciclou e perdeu broadcasts. Substitui o polling de 10s
-		// (redundante com message listeners + custoso em IDB scan).
+		// Safety-net de ressincronização com o IndexedDB (substitui o polling de 10s).
+		// Validação empírica no Chrome Side Panel nativo mostrou que:
+		// - `visibilitychange` dispara ao minimizar/restaurar a janela, mas NÃO ao
+		//   alternar abas na mesma janela ou alternar entre janelas sem minimizar
+		//   (o painel permanece `visible` o tempo todo).
+		// - `window.focus` cobre o retorno de foco direto ao painel/aba.
+		// - `chrome.windows.onFocusChanged` e `chrome.tabs.onActivated` (filtrados
+		//   para a janela atual enquanto o documento está visível) cobrem alternância
+		//   de janela e de aba sem exigir clique dentro do Side Panel.
+		// Todos convergem em `scheduleResync()` (50ms) para coalescer rajadas da
+		// mesma transição em uma única leitura de IndexedDB.
 		const handleVisibility = () => {
 			if (document.visibilityState === 'visible') {
-				reloadFromDB();
+				scheduleResync();
 			}
 		};
+		const handleFocus = () => {
+			if (document.visibilityState === 'visible') {
+				scheduleResync();
+			}
+		};
+		const handleWindowFocusChanged = (windowId: number) => {
+			if (
+				windowId !== chrome.windows.WINDOW_ID_NONE &&
+				currentWindowIdRef.current !== null &&
+				windowId === currentWindowIdRef.current &&
+				document.visibilityState === 'visible'
+			) {
+				scheduleResync();
+			}
+		};
+		const handleTabActivated = (activeInfo: chrome.tabs.OnActivatedInfo) => {
+			if (
+				currentWindowIdRef.current !== null &&
+				activeInfo.windowId === currentWindowIdRef.current &&
+				document.visibilityState === 'visible'
+			) {
+				scheduleResync();
+			}
+		};
+
 		document.addEventListener('visibilitychange', handleVisibility);
+		window.addEventListener('focus', handleFocus);
+		chrome.windows.onFocusChanged.addListener(handleWindowFocusChanged);
+		chrome.tabs.onActivated.addListener(handleTabActivated);
 
 		return () => {
 			activeRead.current = null;
 			activeClear.current = null;
 			detailVersion.current++;
 			cancelPendingChanges();
+			cancelPendingResync();
 			chrome.runtime.onMessage.removeListener(messageListener);
 			document.removeEventListener('visibilitychange', handleVisibility);
+			window.removeEventListener('focus', handleFocus);
+			chrome.windows.onFocusChanged.removeListener(handleWindowFocusChanged);
+			chrome.tabs.onActivated.removeListener(handleTabActivated);
 		};
-	}, [reloadFromDB, enqueueChange, cancelPendingChanges]);
+	}, [reloadFromDB, scheduleResync, enqueueChange, cancelPendingChanges, cancelPendingResync]);
 
 	return {
 		allRequests,
