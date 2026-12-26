@@ -7,8 +7,7 @@ import { recorder } from '@/lib/session/recorder';
 import { RecommendationEngine } from '@/lib/session/recommendations/engine';
 import { REGISTRY as RECOMMENDATION_REGISTRY } from '@/lib/session/recommendations/registry';
 import type { NetworkRuleEvent } from '@/lib/session/recommendations/types';
-import { arrayBufferToBase64, base64ToArrayBuffer } from '@/lib/session/binaryTransport';
-import { serializeSession } from '@/lib/session/exporter';
+import { base64ToArrayBuffer } from '@/lib/session/binaryTransport';
 import { parseDbsession } from '@/lib/session/importer';
 import { getRecordingDisabled, setRecordingDisabled } from '@/lib/session/recordingPreference';
 import { applyBodyPolicy } from '@/lib/session/sessionNetworkAdapter';
@@ -1978,19 +1977,6 @@ const handleDeleteSession: ActionHandler = (message, sender, sendResponse) => {
 	})(message, sender, sendResponse);
 };
 
-const handleExportSession: ActionHandler = (message, sender, sendResponse) => {
-	return runAsyncHandler(async (msg) => {
-		const session = await sessionStore.get(msg.sessionId as string);
-		if (!session) {
-			return { ok: false, error: 'Sessão não encontrada' };
-		}
-		const buf = await serializeSession(session);
-		// chrome.runtime.sendMessage descarta ArrayBuffer no transporte (vira {}).
-		// Encodamos como base64 — UI decoda em SessionRow antes do new Blob().
-		return { ok: true, data: arrayBufferToBase64(buf) };
-	})(message, sender, sendResponse);
-};
-
 const handleImportSession: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async (msg) => {
 		// Sem fallback: transporte deve carregar base64. Mensagem mal-formada
@@ -2191,7 +2177,6 @@ const messageHandlers: Partial<Record<import('@/types/messages').MessageAction, 
 	getLiveSnapshot: handleGetLiveSnapshot,
 	getRecordingStatus: handleGetRecordingStatus,
 	deleteSession: handleDeleteSession,
-	exportSession: handleExportSession,
 	importSession: handleImportSession,
 	rrwebBatch: handleRrwebBatch,
 	getPrivacyConfig: handleGetPrivacyConfig,

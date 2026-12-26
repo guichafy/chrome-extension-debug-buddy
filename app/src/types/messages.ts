@@ -53,7 +53,6 @@ export type MessageAction =
 	| 'deleteSession'
 	| 'pageDetected'
 	| 'getActiveSession'
-	| 'exportSession'
 	| 'importSession'
 	// Session Replay — Bug 1 (lifecycle binding)
 	| 'recordingStateChanged'
@@ -124,10 +123,9 @@ export interface Message {
 		fingerprint: EnvironmentFingerprint;
 		techs?: TechHit[]; // sub-projeto 2 — opcional
 	};
-	// exportSession / importSession (Phase 1d) — string base64 do .dbsession.
+	// importSession (Phase 1d) — string base64 do .dbsession.
 	// chrome.runtime.sendMessage não preserva ArrayBuffer no transporte (vira
-	// {} via JSON serializacao), entao encodamos na origem e decodamos no
-	// destino (UI->background pra import, background->UI pra export).
+	// {} via JSON serializacao), entao encodamos na UI e decodamos no background.
 	data?: string;
 	filename?: string;
 	// rrweb (Phase 2)
@@ -181,10 +179,6 @@ export interface MessageResponse {
 	active?: boolean;
 	sizeBytes?: number;
 	durationMs?: number;
-	// exportSession (Phase 1d) — string base64 do .dbsession (zip).
-	// chrome.runtime.sendMessage não preserva ArrayBuffer no transporte, então
-	// codificamos no background e decodamos na UI antes do new Blob().
-	data?: string;
 	// Phase 6 — privacyConfig + autoPurge
 	privacyConfig?: import('@/lib/session/types').RedactionConfig;
 	purgedCount?: number;

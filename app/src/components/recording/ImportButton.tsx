@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { arrayBufferToBase64 } from '@/lib/session/binaryTransport';
 import { parseDbsession } from '@/lib/session/importer';
+import type { MessageResponse } from '@/types/messages';
 import { type ChangeEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -39,11 +40,14 @@ export function ImportButton({ onImported }: Props) {
 		// quebrando JSZip.loadAsync no background. Encodamos como base64 — handler
 		// no background decoda antes do parseDbsession.
 		const data = arrayBufferToBase64(buf);
-		const res = await chrome.runtime.sendMessage({
-			action: 'importSession',
-			data,
-			filename,
-		});
+		let res: MessageResponse;
+		try {
+			res = await chrome.runtime.sendMessage({ action: 'importSession', data, filename });
+		} catch (err) {
+			// Ex.: arquivo acima do limite de 64 MiB por mensagem.
+			window.alert(t('import.failed', { error: String(err) }));
+			return;
+		}
 		if (!res?.ok || !res.sessionId) {
 			window.alert(t('import.failed', { error: res?.error ?? t('import.unknownError') }));
 			return;

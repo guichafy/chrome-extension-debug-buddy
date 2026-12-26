@@ -1,6 +1,6 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { base64ToArrayBuffer } from '@/lib/session/binaryTransport';
+import { sessionStore } from '@/lib/session/storage';
 import type { Session } from '@/lib/session/types';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
@@ -34,23 +34,33 @@ export function SessionRow({ session, onDelete }: Props) {
 	const duration = session.endedAt !== null ? session.endedAt - session.startedAt : null;
 
 	const [exportOpen, setExportOpen] = useState(false);
+	const [exporting, setExporting] = useState(false);
+	const [exportError, setExportError] = useState<string | null>(null);
 
 	const onConfirmExport = async () => {
-		const res = await chrome.runtime.sendMessage({
-			action: 'exportSession',
-			sessionId: session.id,
-		});
-		if (!res?.ok || typeof res.data !== 'string') return;
-		// Background entrega ArrayBuffer encodado em base64 (sendMessage não
-		// preserva ArrayBuffer cru no transporte). Decodamos antes do Blob.
-		const buf = base64ToArrayBuffer(res.data);
-		const blob = new Blob([buf], { type: 'application/zip' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `${session.id}.dbsession`;
-		a.click();
-		URL.revokeObjectURL(url);
+		setExportError(null);
+		setExporting(true);
+		try {
+			// Relê a sessão: a lista é atualizada a cada 5 s e uma gravação em
+			// andamento pode ter eventos mais novos.
+			const current = await sessionStore.get(session.id);
+			if (!current) throw new Error(t('row.notFound'));
+			// Sob demanda: o exportador embute o player do rrweb.
+			const { serializeSession } = await import('@/lib/session/exporter');
+			const blob = new Blob([await serializeSession(current)], { type: 'application/zip' });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = `${session.id}.dbsession`;
+			a.click();
+			URL.revokeObjectURL(url);
+		} catch (err) {
+			setExportError(
+				t('row.exportFailed', { error: err instanceof Error ? err.message : String(err) }),
+			);
+		} finally {
+			setExporting(false);
+		}
 	};
 
 	return (
@@ -66,12 +76,17 @@ export function SessionRow({ session, onDelete }: Props) {
 			<span className="text-muted-foreground text-xs">
 				{new Date(session.startedAt).toLocaleString(i18n.language)}
 			</span>
-			<Button size="sm" variant="ghost" onClick={() => setExportOpen(true)}>
-				{t('row.export')}
+			<Button size="sm" variant="ghost" disabled={exporting} onClick={() => setExportOpen(true)}>
+				{exporting ? t('row.exporting') : t('row.export')}
 			</Button>
 			<Button size="sm" variant="ghost" onClick={() => onDelete(session.id)}>
 				{t('row.delete')}
 			</Button>
+			{exportError && (
+				<p role="alert" className="col-span-full break-words text-destructive text-xs">
+					{exportError}
+				</p>
+			)}
 			<ExportConfirmDialog
 				open={exportOpen}
 				onOpenChange={setExportOpen}

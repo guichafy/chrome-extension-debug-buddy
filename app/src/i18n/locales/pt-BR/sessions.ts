@@ -11,6 +11,9 @@ const sessions = {
 		recorded: 'Gravada',
 		imported: 'Importada',
 		export: 'Exportar',
+		exporting: 'Exportando…',
+		exportFailed: 'Falha ao exportar: {{error}}',
+		notFound: 'sessão não encontrada',
 		delete: 'Excluir',
 	},
 	recording: {

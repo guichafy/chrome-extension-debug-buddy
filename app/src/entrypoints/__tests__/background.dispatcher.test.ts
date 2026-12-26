@@ -106,7 +106,6 @@ describe('messageHandlers map', () => {
 			'getLiveSnapshot',
 			'getRecordingStatus',
 			'deleteSession',
-			'exportSession',
 			'importSession',
 			'rrwebBatch',
 			'getPrivacyConfig',

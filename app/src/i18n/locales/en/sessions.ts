@@ -12,6 +12,9 @@ const sessions: Translation<typeof source> = {
 		recorded: 'Recorded',
 		imported: 'Imported',
 		export: 'Export',
+		exporting: 'Exporting…',
+		exportFailed: 'Export failed: {{error}}',
+		notFound: 'session not found',
 		delete: 'Delete',
 	},
 	recording: {
