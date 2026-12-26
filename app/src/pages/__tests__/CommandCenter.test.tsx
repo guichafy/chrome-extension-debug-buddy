@@ -243,9 +243,9 @@ beforeEach(() => {
 	vi.mocked(chrome.storage.local.get).mockResolvedValue({ rules: [] } as any);
 	interceptionStubs.pendingInterceptions = {};
 	interceptionStubs.filteredRequests = {};
-	interceptionStubs.approveInterception.mockResolvedValue(true);
-	interceptionStubs.approveInterceptionWithEdit.mockResolvedValue(true);
-	interceptionStubs.approveInterception.mockResolvedValue(true);
+	interceptionStubs.approveInterception.mockResolvedValue({ success: true });
+	interceptionStubs.approveInterceptionWithEdit.mockResolvedValue({ success: true });
+	interceptionStubs.approveInterception.mockResolvedValue({ success: true });
 	interceptionStubs.ignoreAllPending.mockResolvedValue({ succeeded: 0, failed: [] });
 });
 

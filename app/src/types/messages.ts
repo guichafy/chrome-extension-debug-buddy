@@ -79,6 +79,10 @@ export type MessageAction =
 // Motivos com que o background recusa `setTargetTab`.
 export type SetTargetTabErrorCode = 'analysis_active';
 
+// `interception_gone`: a request pausada não existe mais no Chrome — saiu da fila
+// e tentar de novo não adianta.
+export type InterceptionErrorCode = 'interception_gone';
+
 export interface Message {
 	action: MessageAction;
 	tabId?: number;

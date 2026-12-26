@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { PendingInterception } from '@/lib/interceptionPipeline';
 import type { ChromeEventMock } from '@/test/chromeEventMock';
-import { usePendingInterceptions } from '../usePendingInterceptions';
+import { type PendingActionResult, usePendingInterceptions } from '../usePendingInterceptions';
 
 // O foco aqui são os 3 verbos novos da Phase 5:
 //   - approveInterception          (libera pass-through; sem mods)
@@ -65,12 +65,12 @@ describe('usePendingInterceptions — approveInterception', () => {
 		const { result } = renderHook(() => usePendingInterceptions());
 		await waitFor(() => expect(Object.keys(result.current.pendingInterceptions)).toContain('r1'));
 
-		let resolved: boolean | undefined;
+		let resolved: PendingActionResult | undefined;
 		await act(async () => {
 			resolved = await result.current.approveInterception('r1');
 		});
 
-		expect(resolved).toBe(true);
+		expect(resolved).toEqual({ success: true });
 		await waitFor(() => expect(result.current.pendingInterceptions).toEqual({}));
 	});
 
@@ -81,23 +81,45 @@ describe('usePendingInterceptions — approveInterception', () => {
 				return { pendingInterceptions: { r1: makePending({ requestId: 'r1' }) } };
 			}
 			if (msg.action === 'approveInterception') {
-				return { success: false, error: 'Interception not found' };
+				return { success: false, error: 'Fetch.continueRequest falhou: x' };
 			}
 			return undefined;
 		});
-		const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
 		const { result } = renderHook(() => usePendingInterceptions());
 		await waitFor(() => expect(result.current.loading).toBe(false));
 
-		let resolved: boolean | undefined;
+		let resolved: PendingActionResult | undefined;
 		await act(async () => {
 			resolved = await result.current.approveInterception('r1');
 		});
 
-		expect(resolved).toBe(false);
-		expect(consoleErrorSpy).toHaveBeenCalled();
-		consoleErrorSpy.mockRestore();
+		expect(resolved).toEqual({ success: false, error: 'Fetch.continueRequest falhou: x' });
+		expect(Object.keys(result.current.pendingInterceptions)).toEqual(['r1']);
+		expect(result.current.goneError).toBeNull();
+	});
+
+	test('request que o Chrome já descartou sai da fila e o motivo fica visível', async () => {
+		makeStubBackground({ r1: makePending({ requestId: 'r1' }) });
+		sendMessage.mockImplementation(async (msg: { action: string }) => {
+			if (msg.action === 'getPendingInterceptions') {
+				return { pendingInterceptions: { r1: makePending({ requestId: 'r1' }) } };
+			}
+			return { success: false, errorCode: 'interception_gone', error: 'x' };
+		});
+
+		const { result } = renderHook(() => usePendingInterceptions());
+		await waitFor(() => expect(Object.keys(result.current.pendingInterceptions)).toContain('r1'));
+
+		await act(async () => {
+			await result.current.approveInterception('r1');
+		});
+
+		expect(result.current.pendingInterceptions).toEqual({});
+		expect(result.current.goneError).toMatch(/não está mais pausada/);
+
+		act(() => result.current.dismissGoneError());
+		expect(result.current.goneError).toBeNull();
 	});
 });
 
@@ -200,12 +222,12 @@ describe('usePendingInterceptions — cancelInterception', () => {
 		const { result } = renderHook(() => usePendingInterceptions());
 		await waitFor(() => expect(Object.keys(result.current.pendingInterceptions)).toContain('r1'));
 
-		let resolved: boolean | undefined;
+		let resolved: PendingActionResult | undefined;
 		await act(async () => {
 			resolved = await result.current.cancelInterception('r1');
 		});
 
-		expect(resolved).toBe(true);
+		expect(resolved).toEqual({ success: true });
 		await waitFor(() => expect(result.current.pendingInterceptions).toEqual({}));
 	});
 });

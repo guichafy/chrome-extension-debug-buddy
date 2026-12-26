@@ -11,7 +11,6 @@ const common: Translation<typeof source> = {
 	},
 	errors: {
 		unknown: 'Unknown error',
-		unknownApplyEdit: 'Unknown error while applying the edit.',
 		noResponse: 'No response',
 		pageCrashed: 'This screen failed',
 		pageCrashedHint:

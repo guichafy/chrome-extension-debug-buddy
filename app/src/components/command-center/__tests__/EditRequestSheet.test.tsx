@@ -26,9 +26,9 @@ describe('EditRequestSheet — header + corpo iniciais', () => {
 				open
 				onOpenChange={vi.fn()}
 				entry={baseEntry}
-				onApprove={vi.fn().mockResolvedValue(true)}
+				onApprove={vi.fn().mockResolvedValue({ success: true })}
 				onApproveWithEdit={vi.fn().mockResolvedValue({ success: true })}
-				onCancel={vi.fn().mockResolvedValue(true)}
+				onCancel={vi.fn().mockResolvedValue({ success: true })}
 			/>,
 		);
 
@@ -61,7 +61,7 @@ describe('EditRequestSheet — header + corpo iniciais', () => {
 
 describe('EditRequestSheet — botões', () => {
 	test('"Aprovar sem modificações" chama onApprove(requestId) e fecha o sheet', async () => {
-		const onApprove = vi.fn().mockResolvedValue(true);
+		const onApprove = vi.fn().mockResolvedValue({ success: true });
 		const onOpenChange = vi.fn();
 		render(
 			<EditRequestSheet
@@ -70,7 +70,7 @@ describe('EditRequestSheet — botões', () => {
 				entry={baseEntry}
 				onApprove={onApprove}
 				onApproveWithEdit={vi.fn().mockResolvedValue({ success: true })}
-				onCancel={vi.fn().mockResolvedValue(true)}
+				onCancel={vi.fn().mockResolvedValue({ success: true })}
 			/>,
 		);
 
@@ -87,9 +87,9 @@ describe('EditRequestSheet — botões', () => {
 				open
 				onOpenChange={vi.fn()}
 				entry={baseEntry}
-				onApprove={vi.fn().mockResolvedValue(true)}
+				onApprove={vi.fn().mockResolvedValue({ success: true })}
 				onApproveWithEdit={onApproveWithEdit}
-				onCancel={vi.fn().mockResolvedValue(true)}
+				onCancel={vi.fn().mockResolvedValue({ success: true })}
 			/>,
 		);
 
@@ -131,14 +131,14 @@ describe('EditRequestSheet — botões', () => {
 	});
 
 	test('"Cancelar" chama onCancel(requestId) — flow de failRequest', async () => {
-		const onCancel = vi.fn().mockResolvedValue(true);
+		const onCancel = vi.fn().mockResolvedValue({ success: true });
 		const onOpenChange = vi.fn();
 		render(
 			<EditRequestSheet
 				open
 				onOpenChange={onOpenChange}
 				entry={baseEntry}
-				onApprove={vi.fn().mockResolvedValue(true)}
+				onApprove={vi.fn().mockResolvedValue({ success: true })}
 				onApproveWithEdit={vi.fn().mockResolvedValue({ success: true })}
 				onCancel={onCancel}
 			/>,
@@ -186,9 +186,9 @@ describe('EditRequestSheet — onApproveWithEdit falha', () => {
 				open
 				onOpenChange={vi.fn()}
 				entry={baseEntry}
-				onApprove={vi.fn().mockResolvedValue(true)}
+				onApprove={vi.fn().mockResolvedValue({ success: true })}
 				onApproveWithEdit={onApproveWithEdit}
-				onCancel={vi.fn().mockResolvedValue(true)}
+				onCancel={vi.fn().mockResolvedValue({ success: true })}
 			/>,
 		);
 

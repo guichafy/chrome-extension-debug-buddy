@@ -15,6 +15,8 @@
 //   Retorna `{ success, error? }` para que a UI propague o erro (regra
 //   "no fallbacks" do projeto).
 // - `cancelInterception(id)` — falha a request com errorReason='Aborted'.
+// - `goneError` — texto a exibir quando uma ação chegou tarde: a request já não
+//   existia no Chrome e saiu da fila (o sheet que mostraria o erro fecha junto).
 // - `ignoreAllPending()` — atalho em massa equivalente a aprovar todos sem
 //   mods. Retorna agregado `{ succeeded, failed[] }` pra UI decidir como
 //   notificar o usuário.
@@ -22,6 +24,7 @@
 import { i18n } from '@/i18n/instance';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PendingInterception } from '@/lib/interceptionPipeline';
+import type { InterceptionErrorCode, MessageAction } from '@/types/messages';
 
 export type { PendingInterception };
 
@@ -35,6 +38,9 @@ export interface InterceptionEditPayload {
 	status?: number;
 	body?: string;
 }
+
+export type PendingActionResult =
+	{ success: true; error?: undefined } | { success: false; error: string };
 
 export interface IgnoreAllResult {
 	succeeded: number;
@@ -81,81 +87,64 @@ export function usePendingInterceptions() {
 		}
 	}, []);
 
-	const approveInterception = useCallback(
-		async (requestId: string): Promise<boolean> => {
-			try {
-				const response = await chrome.runtime.sendMessage({
-					action: 'approveInterception',
-					requestId,
-				});
-				if (response?.success) {
-					removeLocal(requestId);
-					return true;
-				}
-				console.error(
-					`Falha ao aprovar interceptação ${requestId}:`,
-					response?.error ?? 'sem detalhe',
-				);
-				return false;
-			} catch (error) {
-				console.error('Erro ao aprovar interceptação:', error);
-				return false;
-			}
-		},
-		[removeLocal],
-	);
+	const [goneError, setGoneError] = useState<string | null>(null);
+	const dismissGoneError = useCallback(() => setGoneError(null), []);
 
-	const approveInterceptionWithEdit = useCallback(
-		async (
-			requestId: string,
-			payload: InterceptionEditPayload,
-		): Promise<{ success: boolean; error?: string }> => {
+	// Envia a ação e normaliza a resposta. Falha mantém a entry na fila para nova
+	// tentativa, exceto quando a request já não existe.
+	const sendPendingAction = useCallback(
+		async (message: {
+			action: MessageAction;
+			requestId: string;
+			interceptionEdit?: InterceptionEditPayload;
+		}): Promise<PendingActionResult & { gone?: true }> => {
+			const { requestId } = message;
 			try {
-				const response = await chrome.runtime.sendMessage({
-					action: 'approveInterceptionWithEdit',
-					requestId,
-					interceptionEdit: payload,
-				});
+				const response = await chrome.runtime.sendMessage(message);
 				if (response?.success) {
 					removeLocal(requestId);
 					return { success: true };
 				}
-				return {
-					success: false,
-					error: response?.error ?? i18n.t('common:errors.unknownApplyEdit'),
-				};
+				if (response?.errorCode === ('interception_gone' satisfies InterceptionErrorCode)) {
+					removeLocal(requestId);
+					return { success: false, gone: true, error: i18n.t('commandCenter:dock.gone') };
+				}
+				return { success: false, error: response?.error ?? i18n.t('common:errors.unknown') };
 			} catch (error) {
-				return {
-					success: false,
-					error: error instanceof Error ? error.message : String(error),
-				};
+				return { success: false, error: error instanceof Error ? error.message : String(error) };
 			}
 		},
 		[removeLocal],
 	);
 
-	const cancelInterception = useCallback(
-		async (requestId: string): Promise<boolean> => {
-			try {
-				const response = await chrome.runtime.sendMessage({
-					action: 'cancelInterception',
-					requestId,
-				});
-				if (response?.success) {
-					removeLocal(requestId);
-					return true;
-				}
-				console.error(
-					`Falha ao cancelar interceptação ${requestId}:`,
-					response?.error ?? 'sem detalhe',
-				);
-				return false;
-			} catch (error) {
-				console.error('Erro ao cancelar interceptação:', error);
-				return false;
-			}
+	const runSingleAction = useCallback(
+		async (message: Parameters<typeof sendPendingAction>[0]): Promise<PendingActionResult> => {
+			setGoneError(null);
+			const result = await sendPendingAction(message);
+			if (result.gone && result.error) setGoneError(result.error);
+			return result;
 		},
-		[removeLocal],
+		[sendPendingAction],
+	);
+
+	const approveInterception = useCallback(
+		(requestId: string) => runSingleAction({ action: 'approveInterception', requestId }),
+		[runSingleAction],
+	);
+
+	const approveInterceptionWithEdit = useCallback(
+		(requestId: string, payload: InterceptionEditPayload) =>
+			runSingleAction({
+				action: 'approveInterceptionWithEdit',
+				requestId,
+				interceptionEdit: payload,
+			}),
+		[runSingleAction],
+	);
+
+	const cancelInterception = useCallback(
+		(requestId: string) => runSingleAction({ action: 'cancelInterception', requestId }),
+		[runSingleAction],
 	);
 
 	const ignoreAllPending = useCallback(async (): Promise<IgnoreAllResult> => {
@@ -163,29 +152,13 @@ export function usePendingInterceptions() {
 		const failed: Array<{ requestId: string; error: string }> = [];
 		let succeeded = 0;
 		for (const id of ids) {
-			try {
-				const response = await chrome.runtime.sendMessage({
-					action: 'approveInterception',
-					requestId: id,
-				});
-				if (response?.success) {
-					succeeded++;
-					removeLocal(id);
-				} else {
-					failed.push({
-						requestId: id,
-						error: response?.error ?? i18n.t('common:errors.unknown'),
-					});
-				}
-			} catch (error) {
-				failed.push({
-					requestId: id,
-					error: error instanceof Error ? error.message : String(error),
-				});
-			}
+			const result = await sendPendingAction({ action: 'approveInterception', requestId: id });
+			// Uma request que já não existe não tem mais o que ignorar.
+			if (result.success || result.gone) succeeded++;
+			else failed.push({ requestId: id, error: result.error });
 		}
 		return { succeeded, failed };
-	}, [pendingInterceptions, removeLocal]);
+	}, [pendingInterceptions, sendPendingAction]);
 
 	useEffect(() => {
 		const listener = (message: {
@@ -237,5 +210,7 @@ export function usePendingInterceptions() {
 		approveInterceptionWithEdit,
 		cancelInterception,
 		ignoreAllPending,
+		goneError,
+		dismissGoneError,
 	};
 }

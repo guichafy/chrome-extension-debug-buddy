@@ -41,9 +41,9 @@ describe('PendingInterceptionDialog — dispatch por stage', () => {
 				open
 				onOpenChange={vi.fn()}
 				entry={requestEntry}
-				onApprove={vi.fn().mockResolvedValue(true)}
+				onApprove={vi.fn().mockResolvedValue({ success: true })}
 				onApproveWithEdit={vi.fn().mockResolvedValue({ success: true })}
-				onCancel={vi.fn().mockResolvedValue(true)}
+				onCancel={vi.fn().mockResolvedValue({ success: true })}
 			/>,
 		);
 		expect(screen.getByTestId('edit-request-sheet')).toBeInTheDocument();
@@ -59,9 +59,9 @@ describe('PendingInterceptionDialog — dispatch por stage', () => {
 				open
 				onOpenChange={vi.fn()}
 				entry={responseEntry}
-				onApprove={vi.fn().mockResolvedValue(true)}
+				onApprove={vi.fn().mockResolvedValue({ success: true })}
 				onApproveWithEdit={vi.fn().mockResolvedValue({ success: true })}
-				onCancel={vi.fn().mockResolvedValue(true)}
+				onCancel={vi.fn().mockResolvedValue({ success: true })}
 			/>,
 		);
 		expect(screen.getByTestId('edit-response-sheet')).toBeInTheDocument();

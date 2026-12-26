@@ -67,7 +67,6 @@ const Layout: React.FC = () => {
 	}, []);
 
 	const [actionError, setActionError] = useState<string | null>(null);
-	const dismissActionError = useCallback(() => setActionError(null), []);
 
 	const handleSelectTab = async (tabId: number, tabTitle: string, tabUrl: string) => {
 		setActionError(null);
@@ -165,19 +164,25 @@ const Layout: React.FC = () => {
 		? (selectionState.selectedId ?? pendingIdsOrdered[0])
 		: pendingIdsOrdered[0];
 
+	const { goneError, dismissGoneError } = pendingState;
+	const bannerMessage = actionError ?? goneError;
+	const dismissActionError = useCallback(() => {
+		setActionError(null);
+		dismissGoneError();
+	}, [dismissGoneError]);
+
 	// No modelo dual-stage não há ação "ignorar" separada — aprovar sem
 	// modificações libera o request via Fetch.continueRequest no Request stage
 	// ou continueRequest pass-through no Response stage. As duas hotkeys
 	// históricas (A/I) caem no mesmo `approveInterception` por consistência.
 	const approveNext = useCallback(async () => {
 		if (!dockTargetId) return;
-		await pendingState.approveInterception(dockTargetId);
-	}, [dockTargetId, pendingState.approveInterception]);
-
-	const ignoreCurrent = useCallback(async () => {
-		if (!dockTargetId) return;
-		await pendingState.approveInterception(dockTargetId);
-	}, [dockTargetId, pendingState.approveInterception]);
+		setActionError(null);
+		const result = await pendingState.approveInterception(dockTargetId);
+		if (!result.success) {
+			setActionError(t('actionError.releasePending', { error: result.error }));
+		}
+	}, [dockTargetId, pendingState.approveInterception, t]);
 
 	// Editar / Criar Mock: navegam para /command-center com query param. Quando
 	// já estamos lá, react-router só atualiza search params (sem unmount).
@@ -197,7 +202,7 @@ const Layout: React.FC = () => {
 		const { succeeded, failed } = await pendingState.ignoreAllPending();
 		if (failed.length === 0) return;
 		const detail = failed.map((f) => `- ${f.requestId}: ${f.error}`).join('\n');
-		alert(t('dock.ignoreAllResult', { succeeded, failed: failed.length, detail }));
+		setActionError(t('dock.ignoreAllResult', { succeeded, failed: failed.length, detail }));
 	}, [pendingState.ignoreAllPending, t]);
 
 	const navigateNext = useCallback(() => {
@@ -238,7 +243,7 @@ const Layout: React.FC = () => {
 		// o keystroke do usuário (que pode estar usando J/K para scroll).
 		navEnabled: pendingCount > 1,
 		onApprove: approveNext,
-		onIgnore: ignoreCurrent,
+		onIgnore: approveNext,
 		onNext: navigateNext,
 		onPrev: navigatePrev,
 		onEscape: selectionState.clear,
@@ -261,7 +266,9 @@ const Layout: React.FC = () => {
 					onStopDebugging={() => stopDebugging()}
 					metrics={metrics}
 				/>
-				{actionError && <ActionErrorBanner message={actionError} onDismiss={dismissActionError} />}
+				{bannerMessage && (
+					<ActionErrorBanner message={bannerMessage} onDismiss={dismissActionError} />
+				)}
 				<div className="main-content-container flex-1 min-h-0 min-w-0 overflow-hidden">
 					<Suspense fallback={<RouteFallback />}>
 						<Outlet context={outletContext} />

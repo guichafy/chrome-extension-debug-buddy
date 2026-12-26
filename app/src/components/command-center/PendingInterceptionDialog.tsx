@@ -6,7 +6,7 @@
 // `EditResponseSheetRequest` (sem inventar timestamp/type que não existem no
 // pipeline). Para Request stage, EditRequestSheet recebe a entry direto.
 
-import type { InterceptionEditPayload } from '@/hooks/usePendingInterceptions';
+import type { InterceptionEditPayload, PendingActionResult } from '@/hooks/usePendingInterceptions';
 import type { PendingInterception } from '@/lib/interceptionPipeline';
 import { EditRequestSheet } from './EditRequestSheet';
 import { EditResponseSheet, type EditResponseSheetRequest } from './EditResponseSheet';
@@ -15,12 +15,12 @@ interface PendingInterceptionDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	entry: PendingInterception;
-	onApprove: (requestId: string) => Promise<boolean>;
+	onApprove: (requestId: string) => Promise<PendingActionResult>;
 	onApproveWithEdit: (
 		requestId: string,
 		payload: InterceptionEditPayload,
-	) => Promise<{ success: boolean; error?: string }>;
-	onCancel: (requestId: string) => Promise<boolean>;
+	) => Promise<PendingActionResult>;
+	onCancel: (requestId: string) => Promise<PendingActionResult>;
 }
 
 function toResponseSheetRequest(entry: PendingInterception): EditResponseSheetRequest {

@@ -2,7 +2,7 @@ import { useOutletContext } from 'react-router-dom';
 import type { Filter } from '@/types/filters';
 import type { InterceptedResponse } from '@/types/intercepted';
 import type { PendingInterception } from '@/lib/interceptionPipeline';
-import type { InterceptionEditPayload } from '@/hooks/usePendingInterceptions';
+import type { InterceptionEditPayload, PendingActionResult } from '@/hooks/usePendingInterceptions';
 import type { Rule } from '@/types/rules';
 
 // Estado e callbacks instanciados pelo Layout e disponibilizados para todas
@@ -25,12 +25,12 @@ export interface AppOutletContext {
 	// o par legado pendingResponses/approveResponse/approveResponseWithEdit/
 	// ignoreResponse exposto até Phase 4.
 	pendingInterceptions: Record<string, PendingInterception>;
-	approveInterception: (id: string) => Promise<boolean>;
+	approveInterception: (id: string) => Promise<PendingActionResult>;
 	approveInterceptionWithEdit: (
 		id: string,
 		payload: InterceptionEditPayload,
-	) => Promise<{ success: boolean; error?: string }>;
-	cancelInterception: (id: string) => Promise<boolean>;
+	) => Promise<PendingActionResult>;
+	cancelInterception: (id: string) => Promise<PendingActionResult>;
 	ignoreAllPending: () => Promise<{
 		succeeded: number;
 		failed: Array<{ requestId: string; error: string }>;

@@ -50,6 +50,7 @@ const layout: Translation<typeof source> = {
 		analysisActive:
 			'The analysis is running on another tab. Stop it before switching the target tab.',
 		selectTab: 'Could not select the tab: {{error}}',
+		releasePending: 'The paused request was not released: {{error}}',
 	},
 	dock: {
 		ignoreAllResult: '{{succeeded}} ignored successfully, {{failed}} failed:\n{{detail}}',

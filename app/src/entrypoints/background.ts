@@ -1,3 +1,4 @@
+import type { InterceptionErrorCode, SetTargetTabErrorCode } from '@/types/messages';
 import type { Protocol } from 'devtools-protocol/types/protocol';
 import { ensureContentScriptsInjected } from '@/lib/contentScriptInjection';
 import { indexedDBService } from '@/lib/indexedDB';
@@ -1207,13 +1208,54 @@ function clearPendingRequestsOnNavigation(): void {
 		...Object.keys(pendingResponses),
 		...pendingInterceptions.keys(),
 	]);
-	pendingResponses = {};
-	pendingInterceptions.clear();
 	requestStageEffects.clear();
-	for (const requestId of pendingIds) {
-		void patchRequest(requestId, { isWaiting: false }).catch((err) => {
-			console.warn(`[interception] falha ao limpar pending ${requestId} após navegação:`, err);
-		});
+	for (const requestId of pendingIds) dropDeadPending(requestId);
+}
+
+// Tira da fila uma pendência que o Chrome já descartou (página cancelou a
+// request, navegou ou fechou o frame) e registra que ela nunca foi liberada.
+function dropDeadPending(requestId: string): void {
+	pendingInterceptions.delete(requestId);
+	delete pendingResponses[requestId];
+	requestStageEffects.delete(requestId);
+	void patchRequest(requestId, {
+		isWaiting: false,
+		captureError: 'encerrada pela página antes de ser liberada',
+	}).catch((err) => {
+		console.warn(`[interception] falha ao limpar pending ${requestId}:`, err);
+	});
+}
+
+const INTERCEPTION_GONE = {
+	success: false,
+	errorCode: 'interception_gone' satisfies InterceptionErrorCode,
+	error: 'A request não está mais pausada: a página a encerrou ou ela já foi liberada.',
+} as const;
+
+// Pendências com um comando de liberação em voo. Sem isso, uma segunda ação sobre
+// a mesma request receberia "Invalid InterceptionId" por causa da primeira e a
+// registraria como encerrada pela página.
+const releasingPending = new Set<string>();
+
+// Envia o comando que libera uma pendência. Se o Chrome não a conhece mais,
+// nenhuma nova tentativa funcionaria: ela sai da fila e a UI recebe o motivo.
+async function runPendingCommand(
+	requestId: string,
+	command: () => Promise<unknown>,
+): Promise<typeof INTERCEPTION_GONE | null> {
+	if (releasingPending.has(requestId)) {
+		throw new Error('Esta request já está sendo liberada');
+	}
+	releasingPending.add(requestId);
+	try {
+		await command();
+		return null;
+	} catch (error) {
+		if (!getErrorMessage(error).includes('Invalid InterceptionId')) throw error;
+		dropDeadPending(requestId);
+		return INTERCEPTION_GONE;
+	} finally {
+		releasingPending.delete(requestId);
 	}
 }
 
@@ -1381,7 +1423,7 @@ const handleSetTargetTab: ActionHandler = (message, _sender, sendResponse) => {
 	if (message.tabId && attachedTabId !== null && message.tabId !== attachedTabId) {
 		sendResponse({
 			success: false,
-			errorCode: 'analysis_active' satisfies import('@/types/messages').SetTargetTabErrorCode,
+			errorCode: 'analysis_active' satisfies SetTargetTabErrorCode,
 			error: 'A análise está ativa em outra aba. Pare a análise para trocar de aba.',
 		});
 		return false;
@@ -1597,10 +1639,11 @@ const handleApproveInterception: ActionHandler = (message, sender, sendResponse)
 		}
 		const entry = pendingInterceptions.get(requestId);
 		if (!entry) {
-			return { success: false, error: 'Interception not found' };
+			return INTERCEPTION_GONE;
 		}
 
-		await releasePending(requestId);
+		const gone = await runPendingCommand(requestId, () => releasePending(requestId));
+		if (gone) return gone;
 
 		pendingInterceptions.delete(requestId);
 		delete pendingResponses[requestId];
@@ -1617,7 +1660,7 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		}
 		const entry = pendingInterceptions.get(requestId);
 		if (!entry) {
-			return { success: false, error: 'Interception not found' };
+			return INTERCEPTION_GONE;
 		}
 		const edit = msg.interceptionEdit;
 		if (!edit) {
@@ -1632,7 +1675,10 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 				headers: edit.headers ?? paused.headers,
 				postData: edit.postData ?? paused.postData,
 			});
-			await sendDebuggerCommand('Fetch.continueRequest', params);
+			const gone = await runPendingCommand(requestId, () =>
+				sendDebuggerCommand('Fetch.continueRequest', params),
+			);
+			if (gone) return gone;
 			const updates: Partial<InterceptedResponse> = { isWaiting: false, editedAtRuntime: true };
 			if (edit.url !== undefined && edit.url !== entry.url) updates.url = edit.url;
 			if (edit.method !== undefined) updates.method = edit.method;
@@ -1666,7 +1712,10 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		if (typeof body !== 'string') {
 			return { success: false, error: 'body obrigatório em edição de Response stage' };
 		}
-		await applyEditedResponse(requestId, { status, headers, body });
+		const gone = await runPendingCommand(requestId, () =>
+			applyEditedResponse(requestId, { status, headers, body }),
+		);
+		if (gone) return gone;
 		pendingInterceptions.delete(requestId);
 		delete pendingResponses[requestId];
 		patchRequest(requestId, {
@@ -1692,14 +1741,14 @@ const handleCancelInterception: ActionHandler = (message, sender, sendResponse) 
 		}
 		const entry = pendingInterceptions.get(requestId);
 		if (!entry) {
-			return { success: false, error: 'Interception not found' };
+			return INTERCEPTION_GONE;
 		}
 		// failRequest aborta o request com erro de rede. Funciona em ambos os
 		// stages — pré-envio (request stage) ou após resposta (response stage).
-		await sendDebuggerCommand('Fetch.failRequest', {
-			requestId,
-			errorReason: 'Aborted',
-		});
+		const gone = await runPendingCommand(requestId, () =>
+			sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Aborted' }),
+		);
+		if (gone) return gone;
 		pendingInterceptions.delete(requestId);
 		delete pendingResponses[requestId];
 		patchRequest(requestId, {
@@ -2834,17 +2883,11 @@ function debuggerEventListener(
 			const failedFetchRequestId = timingTracker.discardByNetworkId(params?.requestId);
 			if (failedFetchRequestId) {
 				requestStageEffects.delete(failedFetchRequestId);
-				const hadPending =
-					pendingInterceptions.delete(failedFetchRequestId) ||
-					Object.hasOwn(pendingResponses, failedFetchRequestId);
-				if (hadPending) {
-					delete pendingResponses[failedFetchRequestId];
-					void patchRequest(failedFetchRequestId, { isWaiting: false }).catch((err) => {
-						console.warn(
-							`[interception] falha ao limpar pending ${failedFetchRequestId} após loadingFailed:`,
-							err,
-						);
-					});
+				if (
+					pendingInterceptions.has(failedFetchRequestId) ||
+					Object.hasOwn(pendingResponses, failedFetchRequestId)
+				) {
+					dropDeadPending(failedFetchRequestId);
 				}
 			}
 		} else {

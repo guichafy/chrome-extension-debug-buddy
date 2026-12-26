@@ -9,7 +9,6 @@ const common = {
 	},
 	errors: {
 		unknown: 'Erro desconhecido',
-		unknownApplyEdit: 'Erro desconhecido ao aplicar edição.',
 		noResponse: 'Sem resposta',
 		pageCrashed: 'Esta tela falhou',
 		pageCrashedHint:

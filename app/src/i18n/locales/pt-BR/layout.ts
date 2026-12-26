@@ -48,6 +48,7 @@ const layout = {
 		dismiss: 'Fechar aviso',
 		analysisActive: 'A análise está ativa em outra aba. Pare a análise antes de trocar a aba alvo.',
 		selectTab: 'Não foi possível selecionar a aba: {{error}}',
+		releasePending: 'A request pausada não foi liberada: {{error}}',
 	},
 	dock: {
 		ignoreAllResult: '{{succeeded}} ignorada(s) com sucesso, {{failed}} falha(s):\n{{detail}}',
