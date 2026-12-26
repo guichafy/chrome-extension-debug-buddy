@@ -178,9 +178,8 @@ purge automática após N dias.
    debugger.
 
 As regras ficam no `chrome.storage.local`; requisições e sessões ficam no
-IndexedDB. Tudo permanece no seu perfil do navegador. As únicas requisições
-que a extensão faz por conta própria buscam source maps `.map` ao lado dos
-scripts da página inspecionada, para simbolizar stack traces.
+IndexedDB. Tudo permanece no seu perfil do navegador — o Debug Buddy não faz
+nenhuma requisição de rede por conta própria.
 
 ## Permissões
 
@@ -291,7 +290,9 @@ os textos em português). As suítes do Playwright fixam pt-BR via
 `en-US` nas páginas; `launchExtensionContext({ uiLanguage: 'en' })` abre em
 inglês.
 
-Notas de arquitetura e convenções ficam em [`CLAUDE.md`](CLAUDE.md). Os
+Notas de arquitetura ficam em [`docs/architecture.md`](docs/architecture.md) e
+convenções de engenharia em [`AGENTS.md`](AGENTS.md) (decisões duráveis em
+[`docs/adr/`](docs/adr/README.md)). Os
 releases são automatizados com semantic-release e enviados à Chrome Web Store
 como rascunho — veja [`app/RELEASING.md`](app/RELEASING.md).
 

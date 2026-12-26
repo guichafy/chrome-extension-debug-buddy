@@ -176,9 +176,8 @@ days.
    debugger.
 
 Rules live in `chrome.storage.local`; requests and sessions live in IndexedDB.
-Everything stays in your browser profile. The only requests the extension
-makes on its own are fetches of `.map` source maps next to the inspected
-page's scripts, used to symbolicate stack traces.
+Everything stays in your browser profile — Debug Buddy makes no network requests
+of its own.
 
 ## Permissions
 
@@ -288,7 +287,9 @@ texts). The Playwright suites pin pt-BR through `chrome.storage.local` before
 opening the extension, because Playwright emulates `en-US` in its pages;
 `launchExtensionContext({ uiLanguage: 'en' })` opens them in English.
 
-Architecture notes and conventions live in [`CLAUDE.md`](CLAUDE.md). Releases
+Architecture notes live in [`docs/architecture.md`](docs/architecture.md) and
+engineering conventions in [`AGENTS.md`](AGENTS.md) (durable decisions in
+[`docs/adr/`](docs/adr/README.md)). Releases
 are automated with semantic-release and uploaded to the Chrome Web Store as a
 draft — see [`app/RELEASING.md`](app/RELEASING.md).
 

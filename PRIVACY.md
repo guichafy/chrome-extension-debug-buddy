@@ -7,7 +7,7 @@ permalink: /privacy/
 
 [Português (Brasil)](#política-de-privacidade--português-brasil)
 
-_Last updated: October 31, 2026_
+_Last updated: December 26, 2026_
 
 Debug Buddy is a Chrome extension for developers that creates API mocks and helps analyze and troubleshoot web applications. This policy explains what data the extension handles and where it goes.
 
@@ -35,7 +35,7 @@ All data is stored locally in your browser profile, using `chrome.storage.local`
 
 ## Network requests made by the extension
 
-The extension does not contact any Debug Buddy or third-party service. The only request it makes by itself is to download **source map files** (`.map`) from the **same server that delivered the analyzed page's scripts**, to turn minified stack traces into readable ones. That server is the site you chose to analyze.
+Debug Buddy makes **no network requests of its own**. It does not contact any Debug Buddy server, third-party service, or external endpoint. All traffic visible in the extension originates from the browser tab you chose to analyze.
 
 ## Privacy controls
 
@@ -63,7 +63,7 @@ Changes to this policy are published in this file, with the date updated at the 
 
 # Política de Privacidade — Português (Brasil)
 
-_Última atualização: 31 de outubro de 2026_
+_Última atualização: 26 de dezembro de 2026_
 
 O Debug Buddy é uma extensão do Chrome para desenvolvedores que cria mocks de API e ajuda a analisar e fazer troubleshooting de aplicações web. Esta política explica quais dados a extensão manipula e para onde eles vão.
 
@@ -91,7 +91,7 @@ Todos os dados ficam no perfil do seu navegador, em `chrome.storage.local` e Ind
 
 ## Requisições feitas pela extensão
 
-A extensão não acessa nenhum serviço do Debug Buddy ou de terceiros. A única requisição que ela faz por conta própria é baixar **arquivos de source map** (`.map`) do **mesmo servidor que entregou os scripts da página analisada**, para transformar stack traces minificados em legíveis. Esse servidor é o site que você escolheu analisar.
+O Debug Buddy **não faz nenhuma requisição de rede por conta própria**. Ele não acessa nenhum servidor do Debug Buddy, serviço de terceiros ou endpoint externo. Todo o tráfego exibido na extensão vem apenas da aba que você escolheu analisar.
 
 ## Controles de privacidade
 

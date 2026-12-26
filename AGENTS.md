@@ -1,239 +1,105 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+Canonical engineering instructions for any coding agent or contributor working in this repository.
 
 ## Project
 
-**Debug Buddy** — Manifest V3 Chrome extension (name `Debug Buddy` in both `app/manifest.json` and `app/package.json` slug `debug-buddy`) that intercepts and modifies network responses via the `chrome.debugger` Fetch domain. Used to inject failures, mock responses, and pause requests for inspection while developing web apps.
+**Debug Buddy** — Manifest V3 Chrome extension (`app/manifest.json`, package `debug-buddy` in `app/package.json`) that intercepts, modifies, mocks, and pauses HTTP traffic via the Chrome DevTools Protocol (`Fetch` + `Network` domains) through `chrome.debugger`, plus Session Replay (`rrweb`) and Live Insights.
 
-GitHub repo: `guichafy/chrome-extension-debug-buddy`. Issues track known bugs and feature requests — read them with `gh issue list` before changing related code.
+- Repository: `guichafy/chrome-extension-debug-buddy`
+- Issue tracking: **GitHub Issues** (`gh issue list`). Check open issues before changing related behavior.
+- Design specs & plans: `docs/superpowers/` (durable decisions are distilled into `docs/adr/`).
 
-## Working directory
+## Working Directory & Commands
 
-All npm/build/lint/test commands run from the `app/` subdirectory, **not** from the repo root. CI (`.github/workflows`) sets `working-directory: app` for this reason.
+All npm, build, lint, typecheck, and test commands run from **`app/`**, never from the repo root. CI sets `working-directory: app`.
 
 ```bash
 cd app
-npm install              # install deps
-npm run dev              # vite dev server (mostly used for type/build feedback; see "Loading the extension")
-npm run build            # production build → app/dist/
-npm run watch            # vite build --watch (rebuild on save while extension is loaded from dist/)
-npm run lint             # biome check src
-npm run lint:fix         # biome check --write src
-npm run format           # biome format --write src
-npm test                 # vitest run (jsdom)
-npm run test:watch       # vitest (interactive)
-npm run test:coverage    # vitest run --coverage (v8)
-npx vitest path/to/file.test.tsx        # run a single test file
-npx vitest -t "name pattern"            # filter by test name
+npm install                     # install dependencies (also installs Husky git hooks via prepare)
+npm run verify                  # canonical full gate: lint + typecheck + typecheck:performance + build + lint:ext + test
+npm run dev                     # Vite dev server
+npm run build                   # production build → app/dist/
+npm run build:dev               # development build → app/dist/ (unminified, sourcemaps, standalone React DevTools hook)
+npm run watch                   # rebuild on save (production mode)
+npm run watch:dev               # rebuild on save (development mode for React DevTools)
+npm run devtools                # launch standalone React DevTools on localhost:8097
+npm run lint                    # Biome check (src + e2e)
+npm run lint:fix                # Biome check --write
+npm run format                  # Biome format --write
+npm run typecheck               # tsc --noEmit
+npm run typecheck:performance   # tsc --noEmit --project tsconfig.performance.json
+npm run lint:ext                # validate dist/ MV3 manifest, assets, and i18n bundle boundaries
+npm test                        # Vitest run (jsdom)
+npm run test:watch              # Vitest interactive
+npm run test:coverage           # Vitest coverage (v8)
+npx vitest path/to/file.test.ts # single test file
+npm run e2e                     # Playwright E2E against app/dist/ (requires npm run build first)
+npm run perf:smoke              # quick real-Chromium performance smoke test
+npm run docs:screenshots        # rebuild and regenerate docs/images/ + docs/store/
 ```
 
-CI runs `lint`, `build`, `test` (in that order) on PRs to `main` — keep all three green.
-
-## Loading the extension
-
-1. `cd app && npm run build` (or `npm run watch` for iterative dev)
-2. `chrome://extensions` → Developer mode → "Load unpacked" → select `app/dist/`
-3. Click the extension's toolbar icon to open the interceptor tab (the React app — `app/options.html` is both `options_page` and what `chrome.action.onClicked` opens via `chrome.tabs.create`)
-4. In the interceptor UI, pick a **target tab** (the page the debugger attaches to), then "Start Debugging"
-
-The "Start Debugging" warning bar in Chrome appears on the target tab — that's expected (`chrome.debugger.attach`).
-
-## Architecture overview
-
-Four moving parts you must understand before changing anything substantial:
-
-### 1. Two-tab model (background.ts)
-
-`app/src/entrypoints/background.ts` is the service worker and the **authority for runtime state**. It tracks two distinct tab IDs:
-
-- `interceptorTabId` — the tab where the React UI runs (set when user clicks the action icon)
-- `targetTabId` — the tab the user picked to debug (persisted in `chrome.storage.local.targetTabInfo`)
-
-The debugger only attaches to `targetTabId`. Closing `interceptorTabId` automatically stops debugging (`chrome.tabs.onRemoved` listener). Don't conflate the two — most bugs in this area come from messaging the wrong tab.
-
-### 2. Interception flow
-
-`startDebugging()` calls `chrome.debugger.attach({tabId}, '1.3')` and enables both `Network.enable` (for timing capture) and `Fetch.enable` with `patterns: [{urlPattern: '*', requestStage: 'Response'}]` — meaning **every** request is paused at the response stage. The `Fetch.requestPaused` event then runs `handleRequestPaused`, which:
-
-1. Checks for mocks (`checkForMock`) → if matched, calls `Fetch.fulfillRequest` with the mock and stops.
-2. Checks breakpoint rules (`checkForBreakpoint`) — informational; flow continues.
-3. Always calls `Fetch.getResponseBody`, builds an `InterceptedResponse`, and stores it in the in-memory `allRequests` map.
-4. If `shouldInterceptUrl` matches → adds to `pendingResponses` with `isWaiting: true`, notifies the UI via `chrome.runtime.sendMessage({action: 'newPendingResponse', ...})`. The UI shows a dialog; user approves/modifies/ignores → background calls `Fetch.fulfillRequest` (with mods) or `Fetch.continueRequest`.
-5. Otherwise → `Fetch.continueRequest` and notifies the UI to persist the request to IndexedDB.
-
-`stopDebugging()` continues all pending requests before detaching. Anything left in `pendingResponses` would hang the page otherwise.
-
-### 2a. Real-time duration capture
-
-`Fetch` and `Network` are different CDP domains with **different `requestId` namespaces**. Correlation uses the `networkId` field on `Fetch.requestPaused` (when both domains are enabled, it equals `Network.requestWillBeSent.requestId`).
-
-`Fetch.requestPaused` (Response stage) fires *before* `Network.responseReceived`/`loadingFinished` get delivered to the listener — so duration cannot be read synchronously. `app/src/lib/networkTiming.ts` exposes a `NetworkTimingTracker` class that buffers `start` (`requestWillBeSent.timestamp`) and `end` (`loadingFinished.timestamp`, with `responseReceived` as TTFB fallback) and emits `onDurationReady(fetchRequestId, durationMs)` once both sides plus `linkFetchId` (called from `handleRequestPaused`) are present. The background's emit callback updates `allRequests[fetchId].duration` and broadcasts a `requestUpdated` message; `useAllRequests` merges the partial update into state and IndexedDB.
-
-The tracker filters Network events to a 4-event allowlist (`requestWillBeSent`/`responseReceived`/`loadingFinished`/`loadingFailed`) and caps internal entries at 2000 (FIFO eviction) to bound memory in long debugging sessions.
-
-### 3. Single rule format
-
-The codebase uses a single rule schema (`Rule[]` from `app/src/types/rules.ts`). Earlier versions had separate `urlPatterns`/`mocks` storage keys; those are migrated one-shot at extension install/update via `app/src/lib/legacyMigration.ts` and removed from runtime code paths. A backup is kept at `chrome.storage.local.legacy_backup_v1` for one release as a safety net.
-
-`Rule.action.type` is one of `'mock' | 'delay' | 'modify' | 'breakpoint'`. On UI mount, `useRules` is a pure reader — the background owns migration; the UI only adds/updates/deletes rules through `chrome.storage.local` writes.
-
-### 4. Persistence split
-
-- **`chrome.storage.local`** — `rules`, `targetTabInfo`, plus `legacy_migrated_at` (timestamp) and `legacy_backup_v1` (one-release safety net containing the pre-migration `urlPatterns`/`mocks`). The background subscribes to `chrome.storage.onChanged` to keep its in-memory `rules` array in sync (so changes apply without restart).
-- **In-memory (background)** — `pendingResponses`, `allRequests`, `isDebugging`, `attachedTabId`. The in-memory `allRequests` is a fast cache; the durable copy is in IndexedDB.
-- **IndexedDB (shared by background and UI)** — `debugger-extension-db` v1, store `requests` (keyPath `id`, indexes on `data.url`/`data.timestamp`/`data.method`/`data.status`). The same `IndexedDBServiceImpl` (`app/src/lib/indexedDB.ts`) is imported by both the service worker and the UI; each context opens its own connection to the same database (IndexedDB allows concurrent connections).
-- **Background is the writer**, frontend is the reader. Two helpers in `background.ts` enforce this:
-  - `persistRequest(id, response)` — writes to `allRequests`, IndexedDB, and broadcasts `newRequest` to the UI. Called from `handleRequestPaused` (intercepted/passthrough), `applyMockResponse`, and any other point that creates a request.
-  - `patchRequest(id, updates)` — merges into existing `allRequests[id]`, persists, and broadcasts `requestUpdated`. Called from the `NetworkTimingTracker` callback (when `duration` arrives) and from `approveResponse` finalization (when `isWaiting: false` plus modifications are committed).
-- **`useAllRequests` is a pure reader**: loads the snapshot from IndexedDB on mount, listens to `newRequest`/`requestUpdated` to keep state reactive while mounted, polls IndexedDB every 10s as resync. It does **not** write to IndexedDB anymore — eliminates data loss when the user navigates away from `/request-history` during interception (the original cause of "intercepted request disappears from history" and issue #4).
-
-### 5. Messaging
-
-UI → background: `chrome.runtime.sendMessage({action, ...})`. Action names live as a union type at the top of `background.ts` (e.g. `startDebugging`, `getDebuggingStatus`, `getPendingResponses`, `getAllRequests`, `approveResponse`, `setTargetTab`, `clearAllRequests`).
-
-Background → UI: `chrome.tabs.sendMessage(interceptorTabId, {action, ...})` via the `broadcastToUI` helper for events targeted at the React app (`newRequest`, `requestUpdated`, `targetTabSelected`, `openSelectTabDialog`), or `chrome.runtime.sendMessage(...)` broadcasts (`newPendingResponse`, `responseBodyReady`). `requestUpdated` carries `{ requestId, updates }` for partial merges (e.g. duration arriving asynchronously after `loadingFinished`, or `isWaiting: false` after dialog approval).
-
-When you add a new action, edit `app/src/types/messages.ts` — that file is the single source of truth, imported by `background.ts` and the UI hooks alike.
-
-### 6. Internationalization (UI only)
-
-`app/src/i18n/` holds the i18next + react-i18next setup (issue #3). Only the UI pages (options tab and Side Panel) load it: `entrypoints/options/main.tsx` and `entrypoints/sidepanel/main.tsx` await `initUiI18n()` (`i18n/ui.ts`) before the first render. The language comes from `chrome.storage.local.uiLanguage` (written by the sidebar `LanguageSwitcher`, synced across pages through `storage.onChanged`), then from `chrome.i18n.getUILanguage()`, then `DEFAULT_LANGUAGE` (`en`). Each language is a lazy chunk.
-
-- **Catalogs**: `i18n/locales/pt-BR/<namespace>.ts` is the source of truth; every other language is typed with `Translation<typeof source>` (`i18n/types.ts`), so `tsc` fails on a missing or extra key. Keys are typed in `t()` via `i18n/i18next.d.ts`. `i18n/__tests__/catalogParity.test.ts` checks plural forms per language (CLDR: pt needs `_one`/`_many`/`_other`; `_zero` is optional and preserves "0 abas"-style texts), interpolation variables, `<Trans>` tags and empty strings.
-- **No fallback language**: a missing key renders as `namespace:key` and is logged (`missingKeyHandler`); in Vitest it throws.
-- **Never import `@/i18n/*` from code reachable from `background.ts`, `offscreen`, `sandbox` or `probe/*`**: MV3 service workers forbid `import()` (lazy catalogs) and react-i18next would pull React into the worker. `npm run lint:ext` walks the static import graph of `dist/background.js` and the content scripts and fails if the i18next runtime is there. Shared domain modules therefore return structured data and let the UI build the text (e.g. `explainMatchers` returns an `outcome`). Texts the worker generates today (recommendation summaries, `error:` strings in message responses, capture errors) are still PT-BR.
-- **UI-only modules** outside React (e.g. `domain/ruleTemplates.ts`, `types/filters.ts`, `lib/filterSuggestions.ts`) call `i18n.t()` from `@/i18n/instance`; label maps are getters, so they resolve in the active language on every read. Per-row table cells use `components/requests/tableLabels.ts` (labels cached per language) instead of calling `t()` per cell.
-
-## Frontend layout
-
-`app/src/`:
-
-- `entrypoints/options/main.tsx` and `entrypoints/sidepanel/main.tsx` — two React entrypoints that both mount the same `RouterProvider` from `src/routes.tsx`. Options runs in a regular tab (opened via `chrome.action.onClicked` or the manifest's `options_page`); Side Panel runs docked inside Chrome's native side panel. Both share state via `chrome.storage.local` and IndexedDB.
-- `entrypoints/background.ts` — the service worker (manifest's `background.service_worker`).
-- `routes.tsx` — React 19 + `react-router-dom` `createHashRouter` (hash routing because `chrome-extension://` URLs don't play with HTML5 history). Three routes under `Layout`: `/` (Settings/rules), `/requests` (pending intercepts), `/request-history` (IndexedDB-backed history).
-- `pages/Layout.tsx` — sidebar + header shell, owns the `SelectTabDialog`.
-- `hooks/` — one hook per concern: `useDebugging`, `useResponses` (pending), `useAllRequests` (history), `useRules` (rule CRUD).
-- `components/ui/` — vendored shadcn-ui primitives. Add new ones via `npm run shadcn:add <name>` (configured in `app/components.json`). Tailwind v4 with config in CSS — `@theme` block in `app/src/styles/globals.css` declares `--color-*` design tokens; `tw-animate-css` provides the Radix-targeted animation utilities (`animate-in/out`, `fade-in-0`, `zoom-in-95`, `slide-in-from-*`).
-- `components/layout/` — `AppSidebar`, `SiteHeader`, `NavMain` (chrome shell shared by both entrypoints).
-- `components/requests/duration.ts` — pure helpers (`formatDuration`, `getDurationColorClass`, `compareDurations`) used by the "Tempo" column. Co-located tests in `__tests__/duration.test.ts`.
-- `lib/` — shared utilities (`indexedDB`, `networkTiming`, `legacyMigration`, `statusBadge`, `helpers`, `utils` — the `cn` shadcn helper). Imported by both background and UI.
-- `types/` — shared type contracts (`messages`, `rules`, `intercepted`, `legacy`).
-- `i18n/` — UI translations: language negotiation (`languages.ts`), preference (`preference.ts`), page bootstrap (`ui.ts`), catalogs per language/namespace (`locales/`). See "Internationalization (UI only)" above.
-- `domain/` — pure functions for HTTP semantics, mock latency, rule matching.
-- `styles/globals.css` — Tailwind v4 + design tokens.
-
-## Build pipeline (Vite)
-
-`app/vite.config.mts` declares four Rollup entry points so the extension's flat-file layout works:
-
-- `options` → `options.html` (the React UI in a tab — manifest `options_page`)
-- `sidepanel` → `sidepanel.html` (the React UI docked as a side panel — manifest `side_panel.default_path`)
-- `background` → `src/entrypoints/background.ts` (service worker; manifest references `background.js`)
-- `main` → `src/entrypoints/options/main.tsx` (kept as an explicit input so the React bundle gets a stable `main.js` filename)
-
-Output `entryFileNames: '[name].js'` is required so `manifest.json`'s `service_worker: "background.js"` resolves. `vite-plugin-static-copy` ships `manifest.json`, `images/`, and `lib/` (jsonlint, codemirror, prettier — used by rule editors) into `dist/`. Path alias `@` → `app/src/`.
-
-## TypeScript & lint
-
-- **TS is strict** (`strict: true` in `app/tsconfig.json`). `noImplicitAny`, `strictNullChecks`, `strictFunctionTypes`, `strictBindCallApply`, `strictPropertyInitialization`, `noImplicitThis`, `alwaysStrict`, `useUnknownInCatchVariables` are all enforced. `tsc --noEmit` runs in CI as a separate step from `lint` and `build`. `noUnusedLocals`/`noUnusedParameters` are deliberately off (matching Biome's `noUnusedImports`/`noUnusedVariables` posture). When a third-party type is too loose to model precisely (rare), use `as any` with a one-line comment OR `// @ts-expect-error: <motivo>` with a TODO and an issue link — both should be uncommon.
-- **Biome** (`app/biome.json`) is the single linter+formatter. Recommended rules with project-specific disables (`noExplicitAny`, `noUnusedVariables`, `noUnusedImports`, `noConsoleLog`, `useOptionalChain`, `noForEach`, etc.). Test files (`**/__tests__/**`) further disable `useButtonType` and `useValidAnchor`.
-- Files ignored by Biome: `dist`, `node_modules`, `coverage`, `lib`, `images`, `package-lock.json`, `**/codemirror.d.ts`. Plus everything in `.gitignore` via `vcs.useIgnoreFile: true`.
-
-## Code style
-
-- **Indentation: tabs (size 2)** per `.editorconfig` and Biome config. Don't switch to spaces — diffs will be huge.
-- Biome formatter: single quotes, trailing commas everywhere, semicolons always, print width 100, JSX double quotes.
-- Comments and console logs are written in Portuguese-BR — match that when editing existing files.
-- **UI strings never go inline**: add the key to `app/src/i18n/locales/pt-BR/<namespace>.ts` plus the translation in every other language (`tsc` enforces it) and render with `useTranslation('<namespace>')`/`t()` (or `<Trans>` for markup). Keep the pt-BR text identical when moving existing copy — E2E/performance selectors match it. Invariant errors (`throw new Error` on impossible states) stay untranslated, like logs.
-- Functional React + hooks. Classes only for the two service wrappers: `IndexedDBServiceImpl` (`app/src/lib/indexedDB.ts`) and `NetworkTimingTracker` (`app/src/lib/networkTiming.ts`).
-
-## No fallbacks / no default values (project-wide rule)
-
-**Implementations must not silently return fallback or default values.** If a code path is currently producing placeholder data when something fails (empty string instead of decoded body, `'Unknown'` instead of a real status phrase, hash-derived "duration" instead of real timing, `Fetch.continueRequest` after a modification error, `m.method || 'ANY'` when a method is required, etc.), the correct behavior is to **surface an error** to the caller — not to fabricate a plausible-looking value.
-
-Why this matters here: this is a debugging tool. Fake-but-valid data is the worst possible output — it hides the bug being investigated. Errors must remain visible.
-
-When writing or auditing code:
-- Don't add `try { ... } catch { return defaultValue }` to swallow failures. Let errors bubble up (or convert to a typed error result) and let the UI / message handler decide how to surface them.
-- Don't introduce `||` / `??` defaults on fields that are required by the contract — validate and fail instead.
-- When refactoring near an existing fallback site, flag it for the user; don't silently preserve it.
-- Only add a default when the user explicitly approves it for that specific case.
-
-## Tests
-
-**Vitest** with `jsdom` environment and `globals: true` (no per-file `import { describe, test, expect, vi } from 'vitest'` needed). `app/vitest.setup.ts` imports `@testing-library/jest-dom/vitest` for DOM matchers and mocks the `chrome` global (`runtime`, `storage.local`, `tabs.query`, `i18n.getUILanguage`); add to that mock when a new test needs an API beyond what's there. It also initializes i18n synchronously in pt-BR (`src/i18n/testing.ts`) — existing tests assert Portuguese texts, and a missing translation key throws. Tests that need English call `i18n.changeLanguage('en')` and switch back in `afterEach`. Test files live next to the code in `__tests__/` directories. Path alias `@/*` → `src/*` is configured in `vitest.config.ts`.
-
-## Commit hooks
-
-**Husky 9** at the repo root (`.husky/`) wires two hooks:
-- `pre-commit` runs `cd app && npx lint-staged`, which invokes `biome check --apply --no-errors-on-unmatched` on staged `src/**/*.{ts,tsx,js,jsx,json}` files.
-- `commit-msg` runs `cd app && npx --no -- commitlint --edit "$1"`, which validates against `@commitlint/config-conventional` (Conventional Commits: `feat:`, `fix:`, `chore:`, etc.).
-
-The `prepare` script in `app/package.json` (`cd .. && husky`) reinstalls the hooks after every `npm install` from `app/`. Don't run `npm install` from the repo root — husky won't find the right git directory.
-
-## Quirks worth remembering
-
-- **Request *headers* are not stored separately from response headers** (issue #19) — `InterceptedResponse.headers` always holds response headers. Anything claiming to show "request headers" in `ResponseDialog` is currently misleading.
-
-## Known open issues (April 2026)
-
-Run `gh issue list --state open` for the live list. Active items as of last sync:
-
-- **#6** — Display `package.json` version in `AppSidebar` footer.
-- **#19** — Capture and store request headers separately in the background script.
-
-When fixing one of these, link the PR with `Closes #<n>` and update the issue if scope changes.
-
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
-## Beads Issue Tracker
-
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
-
-### Quick Reference
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
-
-### Storage
-
-Beads has **no Dolt remote** in this project — do not run `bd dolt push`/`bd dolt pull`. The embedded Dolt database (`.beads/embeddeddolt/`, gitignored) is a local cache; the versioned source of truth is `.beads/issues.jsonl`, auto-exported by `bd` (`export.auto`) and committed to git like any other file. A fresh clone has no local database (`bd` reports "no beads database found"); rebuild it from the export with `bd init --from-jsonl --prefix chrome-extension-debug-buddy` — without `--prefix`, `bd` derives the prefix from the folder name and new issue IDs come out wrong.
-
-### Rules
-
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
-
-## Session Completion
-
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
-
-**MANDATORY WORKFLOW:**
-
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   git add .beads/issues.jsonl   # beads export — git is the only beads remote
-   git commit -m "chore(beads): sync issues"   # only if the export changed
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
-
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
-<!-- END BEADS INTEGRATION -->
-Use 'bd' for task tracking
+Never run `npm install` in the repository root — there is no root `package.json`.
+
+## Non-Negotiable Rules
+
+1. **No fallbacks / no silent defaults** (ADR-0004):
+   - This is a debugging tool — fabricated or placeholder values hide the real bug under investigation.
+   - Never add `try { ... } catch { return defaultValue }` to swallow failures. Surface errors explicitly (throw or return a typed error result) and let the caller/UI decide how to render them.
+   - Never add `||` / `??` defaults on contract-required fields — validate and fail instead.
+   - If you touch code near an existing silent fallback, flag it explicitly; only keep a default when explicitly approved.
+2. **UI-only i18n boundary** (ADR-0003):
+   - Never import `@/i18n/*` from any module reachable from `background.ts`, `offscreen`, `sandbox`, or `probe/*`. MV3 service workers forbid dynamic `import()` and `react-i18next` would bundle React into the worker.
+   - Enforced automatically by `npm run lint:ext`. Shared domain modules return structured outcomes; UI layers render localized strings.
+   - Never put user-facing UI strings inline: add the key to `app/src/i18n/locales/pt-BR/<namespace>.ts` (source of truth) plus all other supported locales (`tsc` + `catalogParity.test.ts` enforce parity). Keep pt-BR copy unchanged when refactoring existing strings (E2E/perf selectors match pt-BR).
+3. **Two-tab model & CDP cleanup** (ADR-0001):
+   - `interceptorTabId` (UI tab) and `targetTabId` (debugged tab) are strictly separate. The debugger attaches only to `targetTabId`.
+   - `stopDebugging()` must release all `pendingInterceptions` before detaching, otherwise paused requests hang the target tab.
+4. **Dual-stage rule invariants** (ADR-0001):
+   - `Rule.stage` is `'request' | 'response'`. Terminal actions (`mock`, `block`, `breakpoint`) end the chain and are valid only in the final position.
+5. **Persistence authority** (ADR-0002):
+   - Background (`persistRequest` / `patchRequest`) is the sole writer for request history in IndexedDB; `useAllRequests` is read-only.
+   - `chrome.storage.local` holds `rules`, `targetTabInfo`, and `uiLanguage`; background stays synced via `chrome.storage.onChanged`.
+6. **Chrome Web Store policy**:
+   - Production builds must contain no custom CSP or remote scripts (`mode === 'development'` guards React DevTools injection).
+   - Never list framework/library names (React, Angular, Vue, etc.) in `app/manifest.json` description or `docs/store/listing.md` (triggers CWS Keyword Spam rejection).
+7. **Messaging contract**:
+   - `app/src/types/messages.ts` is the single source of truth for UI ↔ background message actions.
+
+## Code Style & Quality
+
+- **Formatting & Linting**: Biome (`app/biome.json`) is the single linter and formatter.
+  - Indentation: **tabs (width 2)** (`.editorconfig` + Biome). Never switch to spaces.
+  - Single quotes, trailing commas everywhere, semicolons always, print width 100, JSX double quotes.
+  - `noUnusedImports` and `noUnusedVariables` are enforced as errors.
+- **TypeScript**: `strict: true` (`app/tsconfig.json`). Avoid `as any` or `@ts-expect-error`; if unavoidable for loose third-party types, add a one-line justification comment.
+- **Language**: Code comments and `console.*` logs in existing files are written in Portuguese-BR — match local conventions. Invariant error messages (`throw new Error(...)`) stay untranslated.
+- **React**: Functional components + hooks only. Classes are reserved for stateful service wrappers (`IndexedDBServiceImpl`, `NetworkTimingTracker`).
+- **Tests**: Vitest (`jsdom`, `globals: true`, `app/vitest.setup.ts` initializes i18n synchronously in `pt-BR` and throws on missing keys). Co-locate tests in `__tests__/` directories.
+
+## Git & Release Workflow
+
+- **Commit hooks**: Husky 9 (`.husky/`) runs `lint-staged` (Biome) on `pre-commit` and `commitlint` (Conventional Commits) on `commit-msg`.
+- **Branches & PRs**: Never push feature/fix commits directly to `main`. Every push to `main` triggers `.github/workflows/release.yml`, which runs `semantic-release` and uploads new versions to the Chrome Web Store. Always work on a branch and open a PR (`Closes #<n>` when fixing an issue).
+- **CI gates**: `.github/workflows/ci.yml` runs `lint`, `typecheck`, `typecheck:performance`, `build`, `lint:ext`, and `test`. `.github/workflows/e2e.yml` and `.github/workflows/performance.yml` run Chromium suites. Run `cd app && npm run verify` before finishing any code change.
+
+## Further Reading (Progressive Disclosure)
+
+Load these documents only when working in their area:
+
+- [docs/architecture.md](docs/architecture.md) — full extension architecture (dual-stage CDP, timing tracker, 9 Vite entrypoints, routes, persistence, messaging, React DevTools standalone flow).
+- [docs/adr/README.md](docs/adr/README.md) — Architecture Decision Records and the ADR distillation workflow from `docs/superpowers/`.
+- [docs/superpowers/](docs/superpowers/) — historical and active design specs & implementation plans.
+- [docs/performance.md](docs/performance.md) — real-Chromium performance suite, budgets, and baselines.
+- [app/RELEASING.md](app/RELEASING.md) — automated release & Chrome Web Store publishing pipeline.
+- [docs/store/README.md](docs/store/README.md) & [docs/store/listing.md](docs/store/listing.md) — Chrome Web Store assets and copy rules.
+
+## Reusable Agent Skills
+
+Project skills follow the open Agent Skills specification under `.agents/skills/<name>/SKILL.md` (symlinked at `.claude/skills` for compatibility):
+
+- `.agents/skills/shadcn/SKILL.md` — managing vendored shadcn/ui components (`app/components.json`; run CLI commands from `app/`).
+- `.agents/skills/chrome-mv3-extension/SKILL.md` — MV3 constraints, CDP interception, build entrypoints, and `lint:ext` guardrails.
+- `.agents/skills/i18n-catalog/SKILL.md` — adding keys/locales, CLDR plurals, and UI-only boundary checks.
+- `.agents/skills/e2e-and-perf/SKILL.md` — Playwright real-Chromium E2E, `uiLanguage` pinning, and performance budgets.
+- `.agents/skills/adr-distillation/SKILL.md` — distilling durable ADRs from `docs/superpowers/` specs and plans.

@@ -96,7 +96,7 @@ O cenário real de 30min passou localmente: três sessões de pelo menos 600.105
 
 O cenário de tamanho também passou no build final: encerrou em 52.460.423 bytes estimados, com 1.662 eventos e 96 requests preservados. Foram cinco commits de sessão, máximo de 33,2ms, e nenhum erro de persistência. Os cenários curtos e de tamanho validam a revisão final; o soak de 30min registra separadamente a revisão descrita acima.
 
-O teste do Side Panel nativo também passou: recebeu request e duração ao vivo e, após fechar/reabrir, exibiu alteração feita diretamente no IndexedDB sem broadcast. Isso valida remontagem/resync; não comprova todas as transições de foco/visibilidade de uma instância que permanece aberta (follow-up Beads 1kl).
+O teste do Side Panel nativo também passou: recebeu request e duração ao vivo e, após fechar/reabrir, exibiu alteração feita diretamente no IndexedDB sem broadcast. Isso valida remontagem/resync; não comprova todas as transições de foco/visibilidade de uma instância que permanece aberta.
 
 ## Baseline aprovado no CI Linux
 
