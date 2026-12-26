@@ -91,11 +91,19 @@ export function buildResponseReleaseCommand(
 	};
 }
 
+/** Request exibida (e editável) na UI para uma entrada da fila. */
+export function pausedRequestOf(entry: QueuedInterception): RequestSnapshot {
+	return { url: entry.url, method: entry.method, ...entry.request };
+}
+
 /** Libera uma entrada da fila como ela está, preservando o que a chain alterou. */
 export function buildPendingReleaseCommand(entry: QueuedInterception): ReleaseCommand {
 	const { requestId, original, response } = entry;
 	if (original.response && response) {
 		return buildResponseReleaseCommand(requestId, original.response, response);
 	}
-	return { method: 'Fetch.continueRequest', params: { requestId } };
+	return {
+		method: 'Fetch.continueRequest',
+		params: buildRequestContinueParams(requestId, original.request, pausedRequestOf(entry)),
+	};
 }

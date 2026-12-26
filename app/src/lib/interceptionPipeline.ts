@@ -87,7 +87,7 @@ export interface PendingInterception {
 // libera a request compara os dois — sem `original`, o que as ações anteriores
 // ao breakpoint modificaram se perderia na aprovação.
 export interface QueuedInterception extends PendingInterception {
-	original: { response?: ResponseSnapshot };
+	original: { request: RequestSnapshot; response?: ResponseSnapshot };
 }
 
 export type AdvancedTransformResult = { ok: true; output: unknown } | { ok: false; error: string };
@@ -210,6 +210,7 @@ export async function applyRequestMock(
 export function applyRequestBreakpoint(
 	action: BreakpointAction,
 	requestId: string,
+	originalRequest: RequestSnapshot,
 	snapshot: RequestSnapshot,
 	rule: Rule,
 	ctx: ExecutionContext,
@@ -225,7 +226,7 @@ export function applyRequestBreakpoint(
 			headers: snapshot.headers,
 			...(snapshot.postData !== undefined ? { postData: snapshot.postData } : {}),
 		},
-		original: {},
+		original: { request: originalRequest },
 	};
 	ctx.enqueuePendingInterception(entry);
 }
@@ -330,7 +331,8 @@ export function applyResponseBreakpoint(
 			...(requestSnapshot.postData !== undefined ? { postData: requestSnapshot.postData } : {}),
 		},
 		response: responseSnapshot,
-		original: { response: originalResponse },
+		// A request já foi enviada: só a resposta ainda pode mudar.
+		original: { request: requestSnapshot, response: originalResponse },
 	};
 	ctx.enqueuePendingInterception(entry);
 }
@@ -422,7 +424,7 @@ export async function executeChain(
 				case 'breakpoint':
 					// Quem libera a request é a UI ao aprovar: cdpReleased segue false.
 					if (stage === 'request') {
-						applyRequestBreakpoint(action, requestId, requestSnapshot, rule, ctx);
+						applyRequestBreakpoint(action, requestId, initial.request, requestSnapshot, rule, ctx);
 					} else {
 						applyResponseBreakpoint(
 							action,

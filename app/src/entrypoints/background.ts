@@ -74,6 +74,7 @@ import {
 	buildPendingReleaseCommand,
 	buildRequestContinueParams,
 	buildResponseReleaseCommand,
+	pausedRequestOf,
 } from '@/lib/cdpRelease';
 import { COMPILED_CATALOG } from '@/lib/insights/catalog';
 import { extractBackgroundSignals } from '@/lib/insights/bgSignals';
@@ -1589,8 +1590,8 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		}
 
 		if (entry.stage === 'request') {
-			const paused: RequestSnapshot = { url: entry.url, method: entry.method, ...entry.request };
-			const params = buildRequestContinueParams(requestId, paused, {
+			const paused = pausedRequestOf(entry);
+			const params = buildRequestContinueParams(requestId, entry.original.request, {
 				url: edit.url ?? paused.url,
 				method: edit.method ?? paused.method,
 				headers: edit.headers ?? paused.headers,

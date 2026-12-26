@@ -287,7 +287,7 @@ describe('applyRequestBreakpoint', () => {
 		};
 		const rule = makeRule('rule-bp', [action], 'request');
 
-		applyRequestBreakpoint(action, 'fetch-4', snapshot, rule, ctx);
+		applyRequestBreakpoint(action, 'fetch-4', snapshot, snapshot, rule, ctx);
 
 		expect(ctx.enqueuePendingInterception).toHaveBeenCalledTimes(1);
 		const entry = ctx.enqueuePendingInterception.mock.calls[0]?.[0] as PendingInterception;
@@ -302,7 +302,7 @@ describe('applyRequestBreakpoint', () => {
 				headers: snapshot.headers,
 				postData: snapshot.postData,
 			},
-			original: {},
+			original: { request: snapshot },
 		});
 		expect(ctx.sendDebuggerCommand).not.toHaveBeenCalled();
 	});
@@ -313,7 +313,7 @@ describe('applyRequestBreakpoint', () => {
 		const action: BreakpointAction = { type: 'breakpoint', enabled: true };
 		const rule = makeRule('rule-bp', [action], 'request');
 
-		applyRequestBreakpoint(action, 'fetch-5', snapshot, rule, ctx);
+		applyRequestBreakpoint(action, 'fetch-5', snapshot, snapshot, rule, ctx);
 
 		const entry = ctx.enqueuePendingInterception.mock.calls[0]?.[0] as PendingInterception;
 		expect(entry.request.postData).toBeUndefined();
