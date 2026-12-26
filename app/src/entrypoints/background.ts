@@ -1473,7 +1473,19 @@ const handleSetTargetTab: ActionHandler = (message, _sender, sendResponse) => {
 
 const handleClearAllRequests: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async () => {
-		allRequests = {};
+		// Durante a transação as novas capturas entram em um mapa separado.
+		// Em caso de falha, restaura o histórico sem apagar essas capturas.
+		const previous = allRequests;
+		const incoming: Record<string, InterceptedResponse> = {};
+		allRequests = incoming;
+		try {
+			if ((await indexedDBService.clearAllRequests()) !== true) {
+				throw new Error('IndexedDB did not confirm history deletion');
+			}
+		} catch (err) {
+			if (allRequests === incoming) allRequests = { ...previous, ...incoming };
+			return { success: false, error: getErrorMessage(err) };
+		}
 		// Se ainda estamos debugando, re-anchora a sessão para "agora": o usuário
 		// quer ver as próximas requests, não congelar o histórico em branco.
 		// Quando não há debug ativo, zera tudo (próximo startDebugging seta novamente).
@@ -1488,13 +1500,7 @@ const handleClearAllRequests: ActionHandler = (message, sender, sendResponse) =>
 		}
 		persistSessionMarker();
 		broadcastSessionMarker();
-		try {
-			await indexedDBService.clearAllRequests();
-			return { success: true };
-		} catch (err) {
-			console.error('Erro ao limpar IndexedDB:', err);
-			return { success: false, error: String(err) };
-		}
+		return { success: true };
 	})(message, sender, sendResponse);
 };
 

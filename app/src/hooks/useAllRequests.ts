@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { InterceptedResponse } from '@/types/intercepted';
+import type { MessageResponse } from '@/types/messages';
+import type { InterceptedResponse } from '@/types/intercepted';
 import { indexedDBService } from '@/lib/indexedDB';
 import type { Filter } from '@/types/filters';
 import { buildFilterGroups, matchesFilterGroups } from '@/lib/filterMatching';
@@ -7,6 +8,31 @@ import { buildFilterGroups, matchesFilterGroups } from '@/lib/filterMatching';
 type RequestChange =
 	| { action: 'newRequest'; requestId: string; request: InterceptedResponse }
 	| { action: 'requestUpdated'; requestId: string; updates: Partial<InterceptedResponse> };
+
+type HistoryError = {
+	operation: 'readHistory' | 'readDetails' | 'clearHistory';
+	error?: string;
+};
+
+function errorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+function applyChanges(previous: Record<string, InterceptedResponse>, changes: RequestChange[]) {
+	let next = previous;
+	for (const item of changes) {
+		if (item.action === 'newRequest') {
+			if (next === previous) next = { ...previous };
+			next[item.requestId] = item.request;
+		} else {
+			const existing = next[item.requestId];
+			if (!existing) continue;
+			if (next === previous) next = { ...previous };
+			next[item.requestId] = { ...existing, ...item.updates };
+		}
+	}
+	return next;
+}
 
 const UPDATE_WINDOW_MS = 50;
 
@@ -26,6 +52,11 @@ export function useAllRequests() {
 	const [loading, setLoading] = useState(true);
 	const [filters, setFilters] = useState<Filter[]>([]);
 	const [dbInitialized, setDbInitialized] = useState(false);
+	const [historyError, setHistoryError] = useState<HistoryError | null>(null);
+	const initialization = useRef<Promise<boolean> | null>(null);
+	const activeRead = useRef<RequestChange[] | null>(null);
+	const activeClear = useRef<RequestChange[] | null>(null);
+	const detailVersion = useRef(0);
 	const pendingChanges = useRef<RequestChange[]>([]);
 	const updateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -36,6 +67,8 @@ export function useAllRequests() {
 	}, []);
 
 	const enqueueChange = useCallback((change: RequestChange) => {
+		activeRead.current?.push(change);
+		activeClear.current?.push(change);
 		pendingChanges.current.push(change);
 		// Janela fixa desde a primeira mensagem: tráfego contínuo não adia o commit.
 		// Copiamos o histórico uma vez por lote, evitando refazer tabela/métricas
@@ -45,84 +78,98 @@ export function useAllRequests() {
 			updateTimer.current = null;
 			const changes = pendingChanges.current;
 			pendingChanges.current = [];
-			setAllRequests((previous) => {
-				let next = previous;
-				for (const item of changes) {
-					if (item.action === 'newRequest') {
-						if (next === previous) next = { ...previous };
-						next[item.requestId] = item.request;
-					} else {
-						const existing = next[item.requestId];
-						if (!existing) continue;
-						if (next === previous) next = { ...previous };
-						next[item.requestId] = { ...existing, ...item.updates };
-					}
-				}
-				return next;
-			});
+			setAllRequests((previous) => applyChanges(previous, changes));
 		}, UPDATE_WINDOW_MS);
 	}, []);
 
-	useEffect(() => {
-		indexedDBService
-			.init()
-			.then(() => setDbInitialized(true))
-			.catch((err) => console.error('Erro ao inicializar IndexedDB:', err));
-	}, []);
-
 	const reloadFromDB = useCallback(async () => {
-		if (!dbInitialized) return;
+		// A lista também identifica a leitura vigente. Um novo resync ou uma
+		// limpeza confirmada invalida a anterior, inclusive em caso de erro.
+		const changes = [...(activeRead.current ?? pendingChanges.current)];
+		activeRead.current = changes;
 		setLoading(true);
 		try {
+			if (!initialization.current) {
+				initialization.current = indexedDBService.init().catch((error) => {
+					initialization.current = null;
+					throw error;
+				});
+			}
+			await initialization.current;
+			if (activeRead.current !== changes) return;
+			setDbInitialized(true);
 			const dbRequests = await indexedDBService.getAllRequests();
-			setAllRequests(dbRequests);
+			if (activeRead.current !== changes) return;
+			cancelPendingChanges();
+			setAllRequests(applyChanges(dbRequests, changes));
+			setHistoryError((old) => (old?.operation === 'readHistory' ? null : old));
 		} catch (err) {
-			console.error('Erro ao carregar requisições do IndexedDB:', err);
+			if (activeRead.current === changes) {
+				setHistoryError({ operation: 'readHistory', error: errorMessage(err) });
+			}
 		} finally {
-			setLoading(false);
+			if (activeRead.current === changes) {
+				activeRead.current = null;
+				setLoading(false);
+			}
 		}
-	}, [dbInitialized]);
+	}, [cancelPendingChanges]);
 
 	const getRequestDetails = useCallback(
 		async (requestId: string) => {
-			if (allRequests[requestId]) {
-				setCurrentRequestId(requestId);
-				setCurrentRequest(allRequests[requestId]);
-				return allRequests[requestId];
-			}
-			if (!dbInitialized) return null;
+			const version = ++detailVersion.current;
 			try {
-				const request = await indexedDBService.getRequest(requestId);
-				if (request) {
-					setCurrentRequestId(requestId);
-					setCurrentRequest(request);
-					return request;
+				const request = allRequests[requestId] ?? (await indexedDBService.getRequest(requestId));
+				if (detailVersion.current === version) {
+					setHistoryError((old) => (old?.operation === 'readDetails' ? null : old));
+					if (request) {
+						setCurrentRequestId(requestId);
+						setCurrentRequest(request);
+					}
 				}
-				return null;
+				return request;
 			} catch (err) {
-				console.error('Erro ao obter requisição do IndexedDB:', err);
-				return null;
+				if (detailVersion.current === version) {
+					setHistoryError({ operation: 'readDetails', error: errorMessage(err) });
+				}
+				throw err;
 			}
 		},
-		[allRequests, dbInitialized],
+		[allRequests],
 	);
 
 	const clearCurrentRequest = useCallback(() => {
+		detailVersion.current++;
 		setCurrentRequestId(null);
 		setCurrentRequest(null);
 	}, []);
 
-	// Limpa em ambos os lados via background (que limpa allRequests + IndexedDB).
 	const clearAllRequests = useCallback(async () => {
+		const changes: RequestChange[] = [];
+		activeClear.current = changes;
 		try {
-			await chrome.runtime.sendMessage({ action: 'clearAllRequests' });
+			const reply: MessageResponse | undefined = await chrome.runtime.sendMessage({
+				action: 'clearAllRequests',
+			});
+			if (activeClear.current !== changes) return false;
+			if (reply?.success !== true) {
+				setHistoryError({ operation: 'clearHistory', error: reply?.error });
+				return false;
+			}
+			activeRead.current = null;
+			setLoading(false);
 			cancelPendingChanges();
-			setAllRequests({});
+			setAllRequests(applyChanges({}, changes));
 			clearCurrentRequest();
+			setHistoryError(null);
 			return true;
 		} catch (err) {
-			console.error('Erro ao limpar requisições:', err);
+			if (activeClear.current === changes) {
+				setHistoryError({ operation: 'clearHistory', error: errorMessage(err) });
+			}
 			return false;
+		} finally {
+			if (activeClear.current === changes) activeClear.current = null;
 		}
 	}, [clearCurrentRequest, cancelPendingChanges]);
 
@@ -159,6 +206,9 @@ export function useAllRequests() {
 		document.addEventListener('visibilitychange', handleVisibility);
 
 		return () => {
+			activeRead.current = null;
+			activeClear.current = null;
+			detailVersion.current++;
 			cancelPendingChanges();
 			chrome.runtime.onMessage.removeListener(messageListener);
 			document.removeEventListener('visibilitychange', handleVisibility);
@@ -171,6 +221,8 @@ export function useAllRequests() {
 		currentRequestId,
 		currentRequest,
 		loading,
+		historyError,
+		dismissHistoryError: () => setHistoryError(null),
 		loadAllRequests: reloadFromDB,
 		getRequestDetails,
 		clearCurrentRequest,

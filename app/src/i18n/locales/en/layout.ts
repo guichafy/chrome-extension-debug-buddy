@@ -54,6 +54,9 @@ const layout: Translation<typeof source> = {
 		analysisActive:
 			'The analysis is running on another tab. Stop it before switching the target tab.',
 		selectTab: 'Could not select the tab: {{error}}',
+		readHistory: 'Could not load request history. {{error}}',
+		readDetails: 'Could not load the request. {{error}}',
+		clearHistory: 'Could not clear request history. {{error}}',
 		releasePending: 'The paused request was not released: {{error}}',
 	},
 	dock: {

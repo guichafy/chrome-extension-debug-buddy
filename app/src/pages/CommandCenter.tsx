@@ -167,9 +167,8 @@ const CommandCenter: React.FC = () => {
 	);
 
 	const handleClearHistory = async () => {
-		await clearAllRequests();
+		if (await clearAllRequests()) clear();
 		setClearDialogOpen(false);
-		clear();
 	};
 
 	const handleCreateRule = (

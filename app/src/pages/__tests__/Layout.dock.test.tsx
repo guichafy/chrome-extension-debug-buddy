@@ -13,6 +13,8 @@ const interceptionStubs = vi.hoisted(() => ({
 	cancelInterception: vi.fn(),
 	ignoreAllPending: vi.fn(),
 	goneError: null as string | null,
+	historyError: null as { operation: string; error: string } | null,
+	dismissHistoryError: vi.fn(),
 	// Permite forçar `selectedId` antes do mount do Layout pra reproduzir o cenário
 	// "request comum selecionada + pendente chegando". O hook real só seta
 	// selectedId via click no timeline, que está stubado nesta suíte.
@@ -28,6 +30,8 @@ vi.mock('@/hooks/useAllRequests', () => ({
 			filters,
 			setFilters,
 			clearAllRequests: vi.fn().mockResolvedValue(true),
+			historyError: interceptionStubs.historyError,
+			dismissHistoryError: interceptionStubs.dismissHistoryError,
 		};
 	},
 }));
@@ -151,6 +155,7 @@ beforeEach(() => {
 	interceptionStubs.pendingInterceptions = {};
 	interceptionStubs.initialSelectedId = null;
 	interceptionStubs.goneError = null;
+	interceptionStubs.historyError = null;
 	interceptionStubs.approveInterception.mockResolvedValue({ success: true });
 	interceptionStubs.approveInterceptionWithEdit.mockResolvedValue({ success: true });
 	interceptionStubs.cancelInterception.mockResolvedValue({ success: true });
@@ -452,4 +457,14 @@ describe('Layout — falha ao liberar uma pausada', () => {
 		renderAt('/command-center');
 		expect(screen.getByTestId('action-error')).toHaveTextContent('não está mais pausada');
 	});
+});
+
+test('avisa sobre falha ao limpar o histórico e permite dispensar a mensagem', () => {
+	interceptionStubs.historyError = { operation: 'clearHistory', error: 'sem acesso' };
+	renderAt('/command-center');
+	expect(screen.getByRole('alert')).toHaveTextContent(
+		'Não foi possível limpar o histórico. sem acesso',
+	);
+	fireEvent.click(screen.getByRole('button', { name: 'Fechar aviso' }));
+	expect(interceptionStubs.dismissHistoryError).toHaveBeenCalledOnce();
 });

@@ -52,6 +52,9 @@ const layout = {
 		dismiss: 'Fechar aviso',
 		analysisActive: 'A análise está ativa em outra aba. Pare a análise antes de trocar a aba alvo.',
 		selectTab: 'Não foi possível selecionar a aba: {{error}}',
+		readHistory: 'Não foi possível carregar o histórico. {{error}}',
+		readDetails: 'Não foi possível carregar a requisição. {{error}}',
+		clearHistory: 'Não foi possível limpar o histórico. {{error}}',
 		releasePending: 'A request pausada não foi liberada: {{error}}',
 	},
 	dock: {

@@ -277,3 +277,20 @@ describe('falha no auto-stop da gravação', () => {
 		});
 	});
 });
+
+test('falha de limpeza no IndexedDB mantém histórico e marcador no background', async () => {
+	const { bootBackground, responsePaused } = await import('@/test/cdpHarness');
+	const bg = await bootBackground({});
+	await bg.paused(responsePaused());
+	const before = await bg.send({ action: 'getSessionMarker' });
+	const { indexedDBService } = await import('@/lib/indexedDB');
+	vi.spyOn(indexedDBService, 'clearAllRequests').mockRejectedValueOnce(new Error('sem acesso'));
+	expect(await bg.send({ action: 'clearAllRequests' })).toEqual({
+		success: false,
+		error: 'sem acesso',
+	});
+	expect(await bg.send({ action: 'getSessionMarker' })).toEqual(before);
+	expect(await bg.send({ action: 'getAllRequests' })).toEqual({ allRequests: bg.history() });
+	expect(await bg.send({ action: 'clearAllRequests' })).toEqual({ success: true });
+	expect(await indexedDBService.getAllRequests()).toEqual({});
+});
