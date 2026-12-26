@@ -28,7 +28,7 @@ function repoFooterItem(page: Page) {
 
 const EXPECTED_VERSION = `Versão ${version}`;
 
-test('options.html mostra a versão no rodapé da sidebar (desktop)', async () => {
+test('@release options.html mostra a versão no rodapé da sidebar (desktop)', async () => {
 	const context = await launchExtensionContext({
 		viewport: { width: 1280, height: 800 },
 	});
@@ -54,7 +54,7 @@ test('options.html mostra a versão no rodapé da sidebar (desktop)', async () =
 	}
 });
 
-test('sidepanel.html mostra a versão no rodapé da sidebar (desktop)', async () => {
+test('@release sidepanel.html mostra a versão no rodapé da sidebar (desktop)', async () => {
 	const context = await launchExtensionContext({
 		viewport: { width: 1280, height: 800 },
 	});
@@ -75,7 +75,7 @@ test('sidepanel.html mostra a versão no rodapé da sidebar (desktop)', async ()
 
 // Viewport estreito (< 768px): a sidebar vira offcanvas num Sheet e precisa
 // ser aberta pelo trigger do header antes de ler o rodapé.
-test('options.html mostra a versão no rodapé da sidebar (viewport estreito)', async () => {
+test('@release options.html mostra a versão no rodapé da sidebar (viewport estreito)', async () => {
 	const context = await launchExtensionContext({
 		viewport: { width: 500, height: 800 },
 	});

@@ -1,10 +1,10 @@
 name: E2E
 
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   e2e:
@@ -15,6 +15,8 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Use Node.js 26
         uses: actions/setup-node@v7
@@ -35,14 +37,11 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Install Xvfb
-        run: sudo apt-get install -y xvfb
-
       - name: Build extension
         run: npm run build
 
       - name: Run E2E tests
-        run: xvfb-run --auto-servernum npx playwright test
+        run: xvfb-run --auto-servernum npm run e2e -- --forbid-only
         env:
           CI: '1'
 
@@ -52,6 +51,7 @@ jobs:
         with:
           name: playwright-evidence
           path: app/e2e/evidence/
+          if-no-files-found: error
           retention-days: 7
 
       - name: Upload Playwright report

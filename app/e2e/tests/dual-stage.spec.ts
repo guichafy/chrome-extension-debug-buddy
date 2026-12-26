@@ -52,7 +52,7 @@ function baseRule(overrides: Partial<Rule>): Rule {
 	};
 }
 
-test('Phase 8 — requestBlock: regra de Request stage falha a requisição', async () => {
+test('@release Phase 8 — requestBlock: regra de Request stage falha a requisição', async () => {
 	const context = await launchExtensionContext();
 	try {
 		const extId = await getExtensionId(context);
@@ -179,7 +179,7 @@ test('Phase 8 — requestMock: regra responde sem bater no servidor', async () =
 	}
 });
 
-test('Phase 8 — requestBreakpoint: pausa request, UI aprova e libera', async () => {
+test('@release Phase 8 — requestBreakpoint: pausa request, UI aprova e libera', async () => {
 	const context = await launchExtensionContext();
 	try {
 		const extId = await getExtensionId(context);
