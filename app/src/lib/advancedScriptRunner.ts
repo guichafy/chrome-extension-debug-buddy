@@ -12,36 +12,12 @@
 // ao chamador como `{ ok: false, error }`, nunca silenciados.
 
 import { i18n } from '@/i18n/instance';
+import { SandboxHost } from './sandboxHost';
 
 export type AdvancedScriptResult = { ok: true; output: unknown } | { ok: false; error: string };
 
-interface SandboxRequest {
-	id: string;
-	script: string;
-	response: unknown;
-}
-
-interface SandboxReply {
-	id: string;
-	ok: boolean;
-	output?: unknown;
-	error?: string;
-}
-
-interface IframeRunner {
-	iframe: HTMLIFrameElement;
-	pending: Map<string, (r: AdvancedScriptResult) => void>;
-}
-
-let iframeRunner: IframeRunner | null = null;
+let sandboxHost: SandboxHost | null = null;
 let detectedDirectEval: boolean | null = null;
-
-function newRequestId(): string {
-	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-		return crypto.randomUUID();
-	}
-	return `adv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
 
 function canUseDirectEval(): boolean {
 	if (detectedDirectEval !== null) return detectedDirectEval;
@@ -67,37 +43,13 @@ function getSandboxUrl(): string | null {
 	return null;
 }
 
-function ensureIframeRunner(): IframeRunner | null {
-	if (iframeRunner) return iframeRunner;
+function getSandboxHost(): SandboxHost | null {
+	if (sandboxHost) return sandboxHost;
 	if (typeof document === 'undefined') return null;
 	const url = getSandboxUrl();
 	if (!url) return null;
-
-	const iframe = document.createElement('iframe');
-	iframe.src = url;
-	iframe.setAttribute('aria-hidden', 'true');
-	iframe.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden;';
-	iframe.title = 'debug-buddy-transform-sandbox';
-	document.body.appendChild(iframe);
-
-	const pending = new Map<string, (r: AdvancedScriptResult) => void>();
-
-	window.addEventListener('message', (event: MessageEvent) => {
-		const data = event.data as SandboxReply | undefined;
-		if (!data || typeof data !== 'object') return;
-		if (typeof data.id !== 'string') return;
-		const cb = pending.get(data.id);
-		if (!cb) return;
-		pending.delete(data.id);
-		if (data.ok) {
-			cb({ ok: true, output: data.output });
-		} else {
-			cb({ ok: false, error: data.error ?? i18n.t('ruleEditor:scriptRunner.sandboxUnknown') });
-		}
-	});
-
-	iframeRunner = { iframe, pending };
-	return iframeRunner;
+	sandboxHost = new SandboxHost(url);
+	return sandboxHost;
 }
 
 function runDirect(script: string, response: unknown): Promise<AdvancedScriptResult> {
@@ -124,41 +76,31 @@ function runDirect(script: string, response: unknown): Promise<AdvancedScriptRes
 	});
 }
 
-function runViaIframe(
-	runner: IframeRunner,
+async function runInSandbox(
+	host: SandboxHost,
 	script: string,
 	response: unknown,
 	timeoutMs: number,
+	signal: AbortSignal | undefined,
 ): Promise<AdvancedScriptResult> {
-	return new Promise((resolve) => {
-		const id = newRequestId();
-		const timer = window.setTimeout(() => {
-			if (runner.pending.has(id)) {
-				runner.pending.delete(id);
-				resolve({
-					ok: false,
-					error: i18n.t('ruleEditor:scriptRunner.timeout', { ms: timeoutMs }),
-				});
-			}
-		}, timeoutMs);
-		runner.pending.set(id, (r) => {
-			window.clearTimeout(timer);
-			resolve(r);
-		});
-		const target = runner.iframe.contentWindow;
-		if (!target) {
-			runner.pending.delete(id);
-			window.clearTimeout(timer);
-			resolve({ ok: false, error: i18n.t('ruleEditor:scriptRunner.sandboxNotReady') });
-			return;
-		}
-		const message: SandboxRequest = { id, script, response };
-		target.postMessage(message, '*');
-	});
+	const result = await host.run(script, response, { timeoutMs, signal });
+	if (result.ok) return result;
+	switch (result.reason) {
+		case 'script':
+			return { ok: false, error: result.error };
+		case 'timeout':
+			return { ok: false, error: i18n.t('ruleEditor:scriptRunner.timeout', { ms: timeoutMs }) };
+		case 'notReady':
+			return { ok: false, error: i18n.t('ruleEditor:scriptRunner.sandboxNotReady') };
+		case 'aborted':
+			return { ok: false, error: i18n.t('ruleEditor:scriptRunner.aborted') };
+	}
 }
 
 export interface RunAdvancedScriptOptions {
 	timeoutMs?: number;
+	/** Cancela a execução quando o resultado deixa de interessar (script editado). */
+	signal?: AbortSignal;
 	/**
 	 * Força o uso de execução direta (apenas para testes — em produção o
 	 * CSP da extension page bloqueia `new Function`).
@@ -181,8 +123,8 @@ export async function runAdvancedScript(
 		return runDirect(script, response);
 	}
 
-	const runner = ensureIframeRunner();
-	if (runner) return runViaIframe(runner, script, response, timeoutMs);
+	const host = getSandboxHost();
+	if (host) return runInSandbox(host, script, response, timeoutMs, options.signal);
 
 	if (canUseDirectEval()) return runDirect(script, response);
 
@@ -196,9 +138,7 @@ export async function runAdvancedScript(
  * Util para testes — limpa estado de módulo entre suites.
  */
 export function __resetAdvancedScriptRunnerForTests(): void {
-	if (iframeRunner) {
-		iframeRunner.iframe.remove();
-		iframeRunner = null;
-	}
+	sandboxHost?.dispose();
+	sandboxHost = null;
 	detectedDirectEval = null;
 }

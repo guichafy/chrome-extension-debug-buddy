@@ -44,6 +44,8 @@ function installFakeSandbox(): void {
 				},
 			} as unknown as Window;
 			Object.defineProperty(el, 'contentWindow', { value: fakeWin, configurable: true });
+			// O sandbox real avisa quando está pronto; antes disso nada é enviado.
+			queueMicrotask(() => window.postMessage({ type: 'debug-buddy-sandbox-ready' }, '*'));
 		}
 		return el;
 	}) as typeof document.createElement;
@@ -105,6 +107,7 @@ describe('advancedScriptRunner — runViaIframe (sandbox simulado)', () => {
 			const el = originalCreateElement(tagName) as HTMLElement & { contentWindow?: Window };
 			if (tagName.toLowerCase() === 'iframe') {
 				Object.defineProperty(el, 'contentWindow', { value: null, configurable: true });
+				queueMicrotask(() => window.postMessage({ type: 'debug-buddy-sandbox-ready' }, '*'));
 			}
 			return el;
 		}) as typeof document.createElement;

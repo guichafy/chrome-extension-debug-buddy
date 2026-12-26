@@ -390,7 +390,7 @@ const ruleEditor = {
 		modeAdvanced: 'Avançado (JS)',
 	},
 	scriptRunner: {
-		sandboxUnknown: 'Erro desconhecido no sandbox',
+		aborted: 'Execução do script cancelada',
 		syntaxError: 'Erro de sintaxe: {{message}}',
 		runtimeError: 'Erro de execução: {{message}}',
 		timeout: 'Timeout: o sandbox não respondeu em {{ms}}ms',

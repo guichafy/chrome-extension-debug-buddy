@@ -384,7 +384,7 @@ const ruleEditor: Translation<typeof source> = {
 		modeAdvanced: 'Advanced (JS)',
 	},
 	scriptRunner: {
-		sandboxUnknown: 'Unknown error in the sandbox',
+		aborted: 'Script execution cancelled',
 		syntaxError: 'Syntax error: {{message}}',
 		runtimeError: 'Runtime error: {{message}}',
 		timeout: 'Timeout: the sandbox did not respond within {{ms}}ms',
