@@ -68,13 +68,17 @@ const STATUS_PHRASES: Record<number, string> = {
 	511: 'Network Authentication Required',
 };
 
+// Frase do status: a recebida, a padrão da tabela ou '' quando não existe
+// nenhuma. HTTP/2 e HTTP/3 não transmitem frase, então a ausência em códigos
+// como 419 ou 520 é um dado legítimo — não um erro, nem motivo para inventar.
 export function getHttpStatusPhrase(statusCode: number, explicitPhrase?: string): string {
-	if (explicitPhrase?.trim()) return explicitPhrase.trim();
-	const known = STATUS_PHRASES[statusCode];
-	if (!known) {
-		throw new Error(`Status phrase nao conhecido para ${statusCode}`);
-	}
-	return known;
+	return explicitPhrase?.trim() || (STATUS_PHRASES[statusCode] ?? '');
+}
+
+// `Fetch.fulfillRequest` rejeita frase ausente ou vazia para status fora da
+// tabela do Chromium. Um espaço é aceito e chega à página como `statusText ""`.
+export function toCdpResponsePhrase(statusPhrase: string): string {
+	return statusPhrase === '' ? ' ' : statusPhrase;
 }
 
 export function getBodyUnavailableReason(method: string, statusCode: number): string | undefined {

@@ -2,7 +2,12 @@
 // puras: recebem o estado ORIGINAL (o que o Chrome tem em mãos) e o estado
 // final desejado, e enviam só o que mudou.
 
-import { encodeBody, headersRecordToArray, withUtf8Charset } from '@/domain/http';
+import {
+	encodeBody,
+	headersRecordToArray,
+	toCdpResponsePhrase,
+	withUtf8Charset,
+} from '@/domain/http';
 import type { ResponseSnapshot } from './interceptionPipeline';
 
 // `Fetch.fulfillRequest` no Response stage. Quando o corpo não mudou, `body` é
@@ -21,7 +26,7 @@ export function buildResponseFulfillParams(
 	return {
 		requestId,
 		responseCode: modified.status,
-		responsePhrase: modified.statusPhrase,
+		responsePhrase: toCdpResponsePhrase(modified.statusPhrase),
 		responseHeaders: headersRecordToArray(headers),
 		...(bodyChanged ? { body: encodeBody(modified.body ?? '', encoding) } : {}),
 	};

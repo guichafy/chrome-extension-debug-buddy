@@ -15,6 +15,7 @@ import {
 	getHeaderValue,
 	getHttpStatusPhrase,
 	headersRecordToArray,
+	toCdpResponsePhrase,
 	validateMockBody,
 } from '@/domain/http';
 import type { AppliedType } from '@/types/intercepted';
@@ -267,7 +268,7 @@ async function emitMockFulfill(
 	const params: Record<string, unknown> = {
 		requestId,
 		responseCode: action.status,
-		responsePhrase: statusPhrase,
+		responsePhrase: toCdpResponsePhrase(statusPhrase),
 		responseHeaders: headerArray,
 	};
 	if (bodyValidation.shouldSendBody) {
@@ -292,7 +293,7 @@ async function emitResponseFulfill(
 	const params: Record<string, unknown> = {
 		requestId,
 		responseCode: snapshot.status,
-		responsePhrase: snapshot.statusPhrase,
+		responsePhrase: toCdpResponsePhrase(snapshot.statusPhrase),
 		responseHeaders: headersRecordToArray(snapshot.headers),
 	};
 	if (snapshot.body !== undefined) {

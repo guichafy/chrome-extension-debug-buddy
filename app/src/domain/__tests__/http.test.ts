@@ -10,6 +10,7 @@ import {
 	getOptionalMimeTypeFromHeaders,
 	headersArrayToRecord,
 	headersRecordToArray,
+	toCdpResponsePhrase,
 	validateMockBody,
 	withUtf8Charset,
 } from '../http';
@@ -67,7 +68,9 @@ describe('dominio HTTP', () => {
 	test('resolve status phrase conhecido ou phrase explicito sem usar Unknown', () => {
 		expect(getHttpStatusPhrase(201)).toBe('Created');
 		expect(getHttpStatusPhrase(299, 'Custom Done')).toBe('Custom Done');
-		expect(() => getHttpStatusPhrase(299)).toThrow('Status phrase nao conhecido para 299');
+		expect(getHttpStatusPhrase(299)).toBe('');
+		expect(toCdpResponsePhrase('')).toBe(' ');
+		expect(toCdpResponsePhrase('OK')).toBe('OK');
 	});
 
 	test('converte headers entre formatos CDP e record sem fallback silencioso', () => {

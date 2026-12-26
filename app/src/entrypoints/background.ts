@@ -58,6 +58,7 @@ import {
 	headersArrayToRecord,
 	headersRecordToArray,
 	requestHeadersToRecord,
+	toCdpResponsePhrase,
 	validateMockBody,
 } from '@/domain/http';
 import { wait } from '@/domain/mockLatency';
@@ -2293,7 +2294,7 @@ async function applyResponseModifications(
 				} = {
 					requestId,
 					responseCode: statusCode,
-					responsePhrase: statusPhrase,
+					responsePhrase: toCdpResponsePhrase(statusPhrase),
 					responseHeaders: headersArray,
 				};
 
@@ -3383,7 +3384,7 @@ async function applyMockResponse(
 		} = {
 			requestId,
 			responseCode: mock.status,
-			responsePhrase: statusPhrase,
+			responsePhrase: toCdpResponsePhrase(statusPhrase),
 			responseHeaders: headerArray,
 		};
 		if (bodyValidation.shouldSendBody) {
@@ -3605,7 +3606,7 @@ async function applyTransformResponse(
 		await sendDebuggerCommand('Fetch.fulfillRequest', {
 			requestId,
 			responseCode: baseResponse.status,
-			responsePhrase: baseResponse.statusText,
+			responsePhrase: toCdpResponsePhrase(baseResponse.statusText),
 			responseHeaders: responseHeaderArray,
 			body: encodeBodyToBase64(transformedBody),
 		});
