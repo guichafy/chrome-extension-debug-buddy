@@ -3,15 +3,12 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-	ColumnDef,
-	ColumnFiltersState,
-	SortingState,
-	VisibilityState,
+	type ColumnDef,
+	type ColumnFiltersState,
+	type ColumnVisibilityState,
+	type SortingState,
 	flexRender,
-	getFilteredRowModel,
-	getPaginationRowModel,
-	getSortedRowModel,
-	useReactTable,
+	useTable,
 } from '@tanstack/react-table';
 
 import {
@@ -27,7 +24,7 @@ import { getRequestTableLabels } from './tableLabels';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { LucideIcon } from '@/components/ui/lucide-icon';
-import { getStableFlatCoreRowModel } from './flatRequestRowModels';
+import { type RequestTableFeatures, requestTableFeatures } from './tableFeatures';
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -35,8 +32,8 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-interface DataTableProps<TData, TValue> {
-	columns: ColumnDef<TData, TValue>[];
+interface DataTableProps<TData extends { id: string }> {
+	columns: ColumnDef<RequestTableFeatures, TData>[];
 	data: TData[];
 	onSelect: (requestId: string) => void;
 	onClearHistory?: () => void;
@@ -47,7 +44,7 @@ interface DataTableProps<TData, TValue> {
 	pendingRowIds?: Set<string>;
 }
 
-export function DataTable<TData extends { id: string }, TValue>({
+export function DataTable<TData extends { id: string }>({
 	columns,
 	data,
 	onSelect,
@@ -55,7 +52,7 @@ export function DataTable<TData extends { id: string }, TValue>({
 	selectedRowId,
 	filterSlot,
 	pendingRowIds,
-}: DataTableProps<TData, TValue>) {
+}: DataTableProps<TData>) {
 	// useTranslation re-renderiza a tabela (e as cells, que leem
 	// getRequestTableLabels) quando o idioma muda.
 	const { t } = useTranslation('commandCenter');
@@ -67,7 +64,7 @@ export function DataTable<TData extends { id: string }, TValue>({
 		{ id: 'timestamp', desc: true }, // Ordenar por timestamp decrescente por padrão
 	]);
 	const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
-	const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({
+	const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>({
 		requestType: false, // Ocultar a coluna 'requestType' por padrão
 		mimeType: false, // Ocultar a coluna 'mimeType' por padrão
 	});
@@ -92,20 +89,16 @@ export function DataTable<TData extends { id: string }, TValue>({
 	}, [data.length]);
 
 	// Inicializa a tabela
-	const table = useReactTable({
+	const table = useTable({
+		features: requestTableFeatures,
 		data,
 		columns,
-		getCoreRowModel: getStableFlatCoreRowModel(),
 		getRowId: (row) => row.id,
-		getPaginationRowModel: getPaginationRowModel(),
 		onSortingChange: setSorting,
-		getSortedRowModel: getSortedRowModel(),
 		onColumnFiltersChange: setColumnFilters,
-		getFilteredRowModel: getFilteredRowModel(),
 		onColumnVisibilityChange: setColumnVisibility,
 		onRowSelectionChange: setRowSelection,
 		onPaginationChange: setPagination,
-		columnResizeMode: 'onChange',
 		autoResetPageIndex: false,
 		state: {
 			sorting,
@@ -252,7 +245,7 @@ export function DataTable<TData extends { id: string }, TValue>({
 						<p className="text-sm font-medium">{t('table.rowsPerPage')}</p>
 						<select
 							className="h-8 w-16 rounded-md border border-input bg-background px-2"
-							value={table.getState().pagination.pageSize}
+							value={table.state.pagination.pageSize}
 							onChange={(e) => {
 								table.setPageSize(Number(e.target.value));
 							}}
@@ -271,7 +264,7 @@ export function DataTable<TData extends { id: string }, TValue>({
 							type="number"
 							min={1}
 							max={table.getPageCount()}
-							value={table.getState().pagination.pageIndex + 1}
+							value={table.state.pagination.pageIndex + 1}
 							onChange={(e) => {
 								const page = e.target.value ? Number(e.target.value) - 1 : 0;
 								if (page >= 0 && page < table.getPageCount()) {
@@ -310,7 +303,7 @@ export function DataTable<TData extends { id: string }, TValue>({
 							{Array.from({ length: Math.min(5, table.getPageCount()) }, (_, i) => {
 								// Lógica para mostrar páginas ao redor da página atual
 								let pageIndex: number;
-								const currentPage = table.getState().pagination.pageIndex;
+								const currentPage = table.state.pagination.pageIndex;
 								const pageCount = table.getPageCount();
 
 								if (pageCount <= 5) {
