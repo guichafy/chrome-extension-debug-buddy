@@ -1,3 +1,5 @@
+import type { BodyEncoding } from '@/domain/http';
+
 // Forma canônica das requisições interceptadas. Compartilhada entre
 // background.ts (writer) e useResponses.ts (reader).
 
@@ -61,6 +63,11 @@ export interface InterceptedResponse {
 	timestamp: number;
 	/** Alias legado de response.body, mantido para leitura de registros antigos. */
 	body?: string;
+	/**
+	 * Como `response.body`/`body` representa os bytes recebidos. Ausente em
+	 * registros antigos e em corpos escritos pelo usuário (mock = texto).
+	 */
+	bodyEncoding?: BodyEncoding;
 	isWaiting?: boolean;
 	isMocked?: boolean;
 	/**

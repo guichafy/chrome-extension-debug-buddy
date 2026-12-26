@@ -127,6 +127,7 @@ export function ReplayRequestDetailsSheet({ request, open, onOpenChange }: Props
 								<BodyViewer
 									body={responseBody}
 									mimeType={request.mimeType}
+									bodyEncoding={request.bodyEncoding}
 									bodyUnavailableReason={request.bodyUnavailableReason}
 									label={t('commandCenter:inspector.body')}
 									expandedHeight

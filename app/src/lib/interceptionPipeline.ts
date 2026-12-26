@@ -10,6 +10,7 @@
 
 import { applyBodyOperations, applyHeaderOps, type PlannedAction } from '@/domain/intercepted';
 import {
+	type BodyEncoding,
 	encodeBodyToBase64,
 	getHeaderValue,
 	getHttpStatusPhrase,
@@ -47,6 +48,8 @@ export interface ResponseSnapshot {
 	statusPhrase: string;
 	headers: Record<string, string>;
 	body?: string;
+	/** Ausente = texto. Ver `BodyEncoding` em `@/domain/http`. */
+	bodyEncoding?: BodyEncoding;
 }
 
 // Entrada na fila de interceptações pendentes — gerada por breakpoint em

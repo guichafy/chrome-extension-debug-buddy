@@ -45,6 +45,11 @@ import { diffRequestSnapshots } from '@/domain/modificationDiff';
 import type { MatchedRuleAction } from '@/domain/ruleMatching';
 import { EMPTY_SESSION_MARKER, type SessionMarker } from '@/types/sessionMarker';
 import {
+	base64ToBytes,
+	type BodyEncoding,
+	type DecodedBody,
+	decodeBodyBytes,
+	encodeBody,
 	encodeBodyToBase64,
 	getCaptureBodyUnavailableReason,
 	getHeaderValue,
@@ -66,6 +71,7 @@ import {
 	type PendingInterception,
 	type RequestSnapshot,
 } from '@/lib/interceptionPipeline';
+import { buildResponseFulfillParams } from '@/lib/cdpRelease';
 import { COMPILED_CATALOG } from '@/lib/insights/catalog';
 import { extractBackgroundSignals } from '@/lib/insights/bgSignals';
 import { mergeHits } from '@/lib/insights/mergeHits';
@@ -372,6 +378,7 @@ interface ResponseSnapshotInput {
 	requestHeaders: Record<string, string>;
 	postData: string | undefined;
 	body: string | undefined;
+	bodyEncoding?: BodyEncoding;
 	bodyUnavailableReason: string | undefined;
 	timestamp: number;
 }
@@ -403,6 +410,7 @@ export function buildResponseSnapshot(input: ResponseSnapshotInput): Intercepted
 	};
 	if (input.body !== undefined) {
 		out.body = input.body;
+		if (input.bodyEncoding !== undefined) out.bodyEncoding = input.bodyEncoding;
 		out.response = { ...responseInfo, body: input.body };
 	}
 	if (input.bodyUnavailableReason) {
@@ -2148,7 +2156,10 @@ function sendDebuggerCommand<T = unknown>(
 	});
 }
 
-async function getDecodedResponseBody(requestId: string): Promise<string> {
+async function getDecodedResponseBody(
+	requestId: string,
+	contentType: string | undefined,
+): Promise<DecodedBody> {
 	const responseBody = await sendDebuggerCommand<{ body: string; base64Encoded: boolean }>(
 		'Fetch.getResponseBody',
 		{ requestId },
@@ -2163,11 +2174,11 @@ async function getDecodedResponseBody(requestId: string): Promise<string> {
 	}
 
 	if (!responseBody.base64Encoded) {
-		return responseBody.body;
+		return { body: responseBody.body, bodyEncoding: 'text' };
 	}
 
 	try {
-		return atob(responseBody.body);
+		return decodeBodyBytes(base64ToBytes(responseBody.body), contentType);
 	} catch (error) {
 		throw new Error(`Erro ao decodificar base64 para ${requestId}: ${getErrorMessage(error)}`);
 	}
@@ -2176,9 +2187,8 @@ async function getDecodedResponseBody(requestId: string): Promise<string> {
 // Edição one-shot: aplica status/headers/body editados pelo usuário via
 // EditResponseSheet. Ao contrário de `applyResponseModifications`, NÃO faz
 // fallback para `continueRequest` em caso de erro — a regra "no fallbacks" do
-// projeto exige que a falha seja propagada para a UI (toast). O body é sempre
-// re-encodado em base64 antes do envio (CDP aceita texto plano via base64Encoded
-// também, mas usamos base64 unificado para evitar perder caracteres não-ASCII).
+// projeto exige que a falha seja propagada para a UI (toast). O corpo só é
+// reenviado quando foi de fato alterado (ver `buildResponseFulfillParams`).
 async function applyEditedResponse(
 	requestId: string,
 	edited: { status: number; headers: Record<string, string>; body: string },
@@ -2186,22 +2196,23 @@ async function applyEditedResponse(
 	if (!attachedTabId) {
 		throw new Error('Nenhuma sessão de depuração ativa');
 	}
-	const pendingResponse = pendingResponses[requestId];
-	if (!pendingResponse) {
+	// `pendingInterceptions` guarda a resposta como o Chrome a recebeu;
+	// `pendingResponses` já passou pela redação e não serve de comparação.
+	const original = pendingInterceptions.get(requestId)?.response;
+	if (!original) {
 		throw new Error('Response not found');
 	}
 
-	const statusPhrase = getHttpStatusPhrase(edited.status);
-	const headersArray = headersRecordToArray(edited.headers);
-	const encodedBody = encodeBodyToBase64(edited.body);
-
-	await sendDebuggerCommand('Fetch.fulfillRequest', {
-		requestId,
-		responseCode: edited.status,
-		responsePhrase: statusPhrase,
-		responseHeaders: headersArray,
-		body: encodedBody,
-	});
+	await sendDebuggerCommand(
+		'Fetch.fulfillRequest',
+		buildResponseFulfillParams(requestId, original, {
+			...original,
+			status: edited.status,
+			statusPhrase: getHttpStatusPhrase(edited.status),
+			headers: edited.headers,
+			body: edited.body,
+		}),
+	);
 }
 
 // Apply modifications to a response
@@ -2238,7 +2249,7 @@ async function applyResponseModifications(
 				// Se o body foi modificado, use o novo body
 				if (modifications.body !== undefined && modifications.body !== pendingResponse.body) {
 					try {
-						modifiedBody = encodeBodyToBase64(modifications.body);
+						modifiedBody = encodeBody(modifications.body, pendingResponse.bodyEncoding ?? 'text');
 					} catch (e) {
 						console.error('Error encoding body to base64:', e);
 						throw new Error(`Erro ao codificar corpo modificado para ${requestId}`);
@@ -3082,10 +3093,14 @@ async function handleRequestPaused(params: any): Promise<void> {
 
 	// Nem toda resposta possui corpo disponível para captura (ex.: redirect/204/HEAD).
 	let body: string | undefined;
+	let bodyEncoding: BodyEncoding | undefined;
 	const bodyUnavailableReason = getCaptureBodyUnavailableReason(method, responseStatusCode);
 	if (!bodyUnavailableReason) {
 		try {
-			body = await getDecodedResponseBody(requestId);
+			({ body, bodyEncoding } = await getDecodedResponseBody(
+				requestId,
+				getHeaderValue(responseHeadersRecord, 'content-type'),
+			));
 		} catch (error) {
 			const captureError = getErrorMessage(error);
 			console.error(`Falha ao capturar corpo da resposta para ${requestId}:`, error);
@@ -3149,6 +3164,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 		requestHeaders,
 		postData,
 		body,
+		bodyEncoding,
 		bodyUnavailableReason,
 		timestamp: Date.now(),
 	});
@@ -3234,7 +3250,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 				status: responseStatusCode,
 				statusPhrase: statusText,
 				headers: responseHeadersRecord,
-				...(body !== undefined ? { body } : {}),
+				...(body !== undefined ? { body, bodyEncoding } : {}),
 			},
 		};
 		pendingInterceptions.set(requestId, responseBreakpointEntry);

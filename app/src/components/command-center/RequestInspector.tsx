@@ -280,6 +280,7 @@ export function RequestInspector({
 							<BodyViewer
 								body={responseBody}
 								mimeType={request.mimeType}
+								bodyEncoding={request.bodyEncoding}
 								bodyUnavailableReason={request.bodyUnavailableReason}
 								label={t('inspector.body')}
 								expandedHeight

@@ -3,8 +3,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { LucideIcon } from '@/components/ui/lucide-icon';
+import type { BodyEncoding } from '@/domain/http';
 import { cn } from '@/lib/utils';
 import {
+	capturedBodyBytes,
 	detectBodyKind,
 	formatByteSize,
 	BODY_FORMAT_LIMIT,
@@ -14,6 +16,8 @@ import {
 interface BodyViewerProps {
 	body: string | undefined;
 	mimeType?: string;
+	/** Representação do corpo capturado; ausente em registros antigos. */
+	bodyEncoding?: BodyEncoding;
 	bodyUnavailableReason?: string;
 	label?: string;
 	/** Quando true, renderiza com altura maior (usado em response body principal). */
@@ -22,10 +26,8 @@ interface BodyViewerProps {
 
 const ASCII_CHECK_LIMIT = 256;
 
-function bodyToBlob(body: string, mimeType: string): Blob {
-	const bytes = new Uint8Array(body.length);
-	for (let i = 0; i < body.length; i++) bytes[i] = body.charCodeAt(i) & 0xff;
-	return new Blob([bytes], { type: mimeType });
+function bodyToBlob(body: string, encoding: BodyEncoding | undefined, mimeType: string): Blob {
+	return new Blob([capturedBodyBytes(body, encoding)], { type: mimeType });
 }
 
 function highlightJson(json: string): string {
@@ -52,20 +54,24 @@ function highlightJson(json: string): string {
 export const BodyViewer = React.memo(function BodyViewer({
 	body,
 	mimeType,
+	bodyEncoding,
 	bodyUnavailableReason,
 	label,
 	expandedHeight = false,
 }: BodyViewerProps) {
 	const { t } = useTranslation('commandCenter');
 	const kind = useMemo<BodyKind>(
-		() => detectBodyKind(body, mimeType, bodyUnavailableReason),
-		[body, mimeType, bodyUnavailableReason],
+		() => detectBodyKind(body, mimeType, bodyUnavailableReason, bodyEncoding),
+		[body, mimeType, bodyUnavailableReason, bodyEncoding],
 	);
 
 	const [htmlMode, setHtmlMode] = useState<'preview' | 'source'>('preview');
 	const [copyError, setCopyError] = useState<string | null>(null);
 
-	const totalBytes = body?.length ?? 0;
+	const totalBytes = useMemo(
+		() => (body ? capturedBodyBytes(body, bodyEncoding).length : 0),
+		[body, bodyEncoding],
+	);
 	const showSize = body !== undefined && body !== '';
 
 	const handleCopy = async () => {
@@ -84,8 +90,8 @@ export const BodyViewer = React.memo(function BodyViewer({
 		if (body === undefined) return;
 		const inferredMime = mimeType ?? 'application/octet-stream';
 		const blob =
-			kind.kind === 'binary' || kind.kind === 'image'
-				? bodyToBlob(body, inferredMime)
+			bodyEncoding !== undefined || kind.kind === 'binary' || kind.kind === 'image'
+				? bodyToBlob(body, bodyEncoding, inferredMime)
 				: new Blob([body], { type: inferredMime });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
@@ -170,7 +176,7 @@ export const BodyViewer = React.memo(function BodyViewer({
 			)}
 			{/* Conteúdo */}
 			<div className={cn('min-w-0 overflow-auto', containerHeight)}>
-				<BodyContent kind={kind} body={body} htmlMode={htmlMode} />
+				<BodyContent kind={kind} body={body} bodyEncoding={bodyEncoding} htmlMode={htmlMode} />
 			</div>
 		</div>
 	);
@@ -179,10 +185,12 @@ export const BodyViewer = React.memo(function BodyViewer({
 const BodyContent = React.memo(function BodyContent({
 	kind,
 	body,
+	bodyEncoding,
 	htmlMode,
 }: {
 	kind: BodyKind;
 	body: string | undefined;
+	bodyEncoding: BodyEncoding | undefined;
 	htmlMode: 'preview' | 'source';
 }) {
 	const { t, i18n } = useTranslation('commandCenter');
@@ -197,7 +205,7 @@ const BodyContent = React.memo(function BodyContent({
 	if (body === undefined) return null;
 
 	if (kind.kind === 'image') {
-		return <BodyImage body={body} mimeType={kind.mimeType} />;
+		return <BodyImage body={body} bodyEncoding={bodyEncoding} mimeType={kind.mimeType} />;
 	}
 
 	if (kind.kind !== 'binary' && body.length > BODY_FORMAT_LIMIT) {
@@ -322,14 +330,22 @@ function PagedBody({ body }: { body: string }) {
 	);
 }
 
-function BodyImage({ body, mimeType }: { body: string; mimeType: string }) {
+function BodyImage({
+	body,
+	bodyEncoding,
+	mimeType,
+}: {
+	body: string;
+	bodyEncoding: BodyEncoding | undefined;
+	mimeType: string;
+}) {
 	const { t } = useTranslation('commandCenter');
 	const [url, setUrl] = useState<string | null>(null);
 	useEffect(() => {
-		const next = URL.createObjectURL(bodyToBlob(body, mimeType));
+		const next = URL.createObjectURL(bodyToBlob(body, bodyEncoding, mimeType));
 		setUrl(next);
 		return () => URL.revokeObjectURL(next);
-	}, [body, mimeType]);
+	}, [body, bodyEncoding, mimeType]);
 	return (
 		<div
 			className="flex min-h-[180px] items-center justify-center p-4"

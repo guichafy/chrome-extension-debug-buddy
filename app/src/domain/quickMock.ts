@@ -22,7 +22,8 @@ export interface BuildRuleDraftOptions {
 	includeQueryString: boolean;
 }
 
-export type QuickMockErrorCode = 'method_missing' | 'capture_error' | 'header_value_missing';
+export type QuickMockErrorCode =
+	'method_missing' | 'capture_error' | 'header_value_missing' | 'binary_body';
 
 export interface QuickMockError {
 	code: QuickMockErrorCode;
@@ -157,6 +158,18 @@ export function buildRuleDraftFromRequest(
 			value: selection.value,
 		};
 		matchers.push(headerMatcher);
+	}
+
+	// O corpo do mock é texto; copiar bytes brutos geraria um arquivo corrompido.
+	if (
+		options.type === 'mock' &&
+		request.bodyEncoding === 'binary' &&
+		getResponseBody(request) !== undefined
+	) {
+		return {
+			ok: false,
+			error: { code: 'binary_body', message: i18n.t('rules:quickMock.binaryBody') },
+		};
 	}
 
 	const action = buildActionForType(options.type, request);

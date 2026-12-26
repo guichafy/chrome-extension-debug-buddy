@@ -80,6 +80,7 @@ export function applyBodyPolicy(r: InterceptedResponse): InterceptedResponse {
 			// Mantém alias top-level pra leitores legados (BodyViewer cai no
 			// response.body primeiro, depois body — espelhar evita drift).
 			slim.body = responseBody;
+			if (r.bodyEncoding !== undefined) slim.bodyEncoding = r.bodyEncoding;
 		} else {
 			// Sobrescreve apenas se não havia razão prévia (capture failure tem prioridade).
 			if (!r.bodyUnavailableReason) {

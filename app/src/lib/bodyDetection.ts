@@ -1,3 +1,5 @@
+import { type BodyEncoding, bodyToBytes } from '@/domain/http';
+
 // Limita parsing e destaque síncronos no inspector; bodies maiores usam blocos de texto.
 export const BODY_FORMAT_LIMIT = 32 * 1024;
 
@@ -34,24 +36,26 @@ const XML_TYPES = new Set(['application/xml', 'text/xml']);
 const CSS_TYPES = new Set(['text/css']);
 const JS_TYPES = new Set(['application/javascript', 'application/x-javascript', 'text/javascript']);
 
-function looksBinary(body: string): boolean {
+function looksBinary(body: string, encoding: BodyEncoding): boolean {
 	const sampleSize = Math.min(body.length, 1024);
 	let nonPrintable = 0;
 	for (let i = 0; i < sampleSize; i++) {
 		const code = body.charCodeAt(i);
 		if (code === 9 || code === 10 || code === 13) continue; // tab, LF, CR
-		if (code < 32 || code > 126) nonPrintable++;
+		// Texto decodificado pode ter qualquer caractere fora do ASCII; em string
+		// binária, byte alto é sinal de conteúdo não textual.
+		if (code < 32 || (encoding === 'text' ? code === 127 : code > 126)) nonPrintable++;
 	}
 	return sampleSize > 0 && nonPrintable / sampleSize > 0.15;
 }
 
-function toHexDump(body: string, maxBytes = 256): string {
-	const len = Math.min(body.length, maxBytes);
+function toHexDump(bytes: Uint8Array, maxBytes = 256): string {
+	const len = Math.min(bytes.length, maxBytes);
 	const lines: string[] = [];
 	for (let offset = 0; offset < len; offset += 16) {
 		const chunkBytes: number[] = [];
 		for (let j = 0; j < 16 && offset + j < len; j++) {
-			chunkBytes.push(body.charCodeAt(offset + j) & 0xff);
+			chunkBytes.push(bytes[offset + j]);
 		}
 		const hex = chunkBytes
 			.map((b) => b.toString(16).padStart(2, '0'))
@@ -65,10 +69,23 @@ function toHexDump(body: string, maxBytes = 256): string {
 	return lines.join('\n');
 }
 
+// Bytes recebidos a partir da string capturada. Registros antigos não têm
+// `bodyEncoding` e eram strings binárias, mas mocks e payloads escritos à mão
+// podem conter caracteres acima de 0xFF — nesse caso só podem ser texto.
+export function capturedBodyBytes(
+	body: string,
+	encoding: BodyEncoding | undefined,
+): Uint8Array<ArrayBuffer> {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: 0x00–0xFF é a faixa de um byte
+	const fitsInBytes = /^[\x00-\xff]*$/.test(body);
+	return bodyToBytes(body, encoding === 'text' || !fitsInBytes ? 'text' : 'binary');
+}
+
 export function detectBodyKind(
 	body: string | undefined,
 	mimeType: string | undefined,
 	bodyUnavailableReason?: string,
+	encoding: BodyEncoding = 'binary',
 ): BodyKind {
 	if (body === undefined) {
 		return { kind: 'empty', reason: bodyUnavailableReason };
@@ -120,11 +137,12 @@ export function detectBodyKind(
 		}
 	}
 
-	if (looksBinary(body)) {
+	if (looksBinary(body, encoding)) {
+		const bytes = capturedBodyBytes(body, encoding);
 		return {
 			kind: 'binary',
-			sampleHex: toHexDump(body, 256),
-			totalBytes: body.length,
+			sampleHex: toHexDump(bytes),
+			totalBytes: bytes.length,
 		};
 	}
 

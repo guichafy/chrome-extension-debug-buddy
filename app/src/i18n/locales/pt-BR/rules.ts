@@ -113,6 +113,7 @@ const rules = {
 		methodMissing: 'Não é possível criar regra sem o método HTTP original.',
 		unsupportedType: "Quick Mock não suporta o tipo de ação '{{type}}'.",
 		headerValueMissing: 'Header "{{name}}" foi marcado mas não tem valor capturado.',
+		binaryBody: 'O corpo desta resposta é binário e não pode virar mock de texto.',
 	},
 	importValidation: {
 		ruleNotObject: 'regra não é objeto',

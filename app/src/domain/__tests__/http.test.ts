@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
+	decodeBodyBytes,
+	encodeBody,
 	encodeBodyToBase64,
 	getBodyUnavailableReason,
 	getCaptureBodyUnavailableReason,
@@ -9,6 +11,7 @@ import {
 	headersArrayToRecord,
 	headersRecordToArray,
 	validateMockBody,
+	withUtf8Charset,
 } from '../http';
 
 describe('dominio HTTP', () => {
@@ -88,5 +91,63 @@ describe('dominio HTTP', () => {
 	test('codifica body textual em base64 preservando unicode', () => {
 		expect(encodeBodyToBase64('ola mundo')).toBe('b2xhIG11bmRv');
 		expect(encodeBodyToBase64('acao')).toBe('YWNhbw==');
+	});
+
+	describe('decodeBodyBytes', () => {
+		const utf8 = (text: string) => new TextEncoder().encode(text);
+
+		test('decodifica UTF-8 com e sem charset declarado', () => {
+			expect(decodeBodyBytes(utf8('ação'), 'application/json')).toEqual({
+				body: 'ação',
+				bodyEncoding: 'text',
+			});
+			expect(decodeBodyBytes(utf8('ação'), undefined).body).toBe('ação');
+		});
+
+		test('respeita o charset declarado, inclusive entre aspas', () => {
+			const bytes = Uint8Array.from([0x61, 0xe7, 0xe3, 0x6f]);
+			expect(decodeBodyBytes(bytes, 'text/html; Charset="ISO-8859-1"')).toEqual({
+				body: 'ação',
+				bodyEncoding: 'text',
+			});
+		});
+
+		test('BOM vence o charset declarado e é preservado', () => {
+			const bytes = Uint8Array.from([0xff, 0xfe, 0x61, 0x00]);
+			expect(decodeBodyBytes(bytes, 'text/plain; charset=utf-8').body).toBe('\uFEFFa');
+		});
+
+		test('bytes que não são texto válido viram string binária, nunca U+FFFD', () => {
+			const bytes = Uint8Array.from([0x61, 0xe7, 0xff]);
+			expect(decodeBodyBytes(bytes, 'text/plain')).toEqual({
+				body: 'a\xe7\xff',
+				bodyEncoding: 'binary',
+			});
+			expect(decodeBodyBytes(utf8('é'), 'image/png')).toEqual({
+				body: '\xc3\xa9',
+				bodyEncoding: 'binary',
+			});
+		});
+
+		test('SVG é texto', () => {
+			expect(decodeBodyBytes(utf8('<svg>é</svg>'), 'image/svg+xml').bodyEncoding).toBe('text');
+		});
+	});
+
+	test('encodeBody respeita a representação e recusa caractere fora de byte em binário', () => {
+		expect(encodeBody('\xff\x00', 'binary')).toBe('/wA=');
+		expect(encodeBody('é', 'text')).toBe('w6k=');
+		expect(() => encodeBody('☕', 'binary')).toThrow('corpo binario');
+	});
+
+	test('withUtf8Charset só troca charset declarado diferente de UTF-8', () => {
+		expect(withUtf8Charset({ 'content-type': 'text/html; charset=latin1; x=1' })).toEqual({
+			'content-type': 'text/html; charset=utf-8; x=1',
+		});
+		const untouched = { 'content-type': 'text/html; charset=UTF-8', a: 'b' };
+		expect(withUtf8Charset(untouched)).toEqual(untouched);
+		expect(withUtf8Charset({ 'content-type': 'text/html' })).toEqual({
+			'content-type': 'text/html',
+		});
 	});
 });
