@@ -120,6 +120,11 @@ const rules: Translation<typeof source> = {
 		unsupportedType: "Quick Mock does not support the '{{type}}' action type.",
 		headerValueMissing: 'Header "{{name}}" was selected but has no captured value.',
 		binaryBody: 'This response body is binary and cannot become a text mock.',
+		headerValueRedacted:
+			'The value of header "{{name}}" was hidden by the privacy settings and cannot be a condition.',
+		redactedBody:
+			'The captured body has values hidden by the privacy settings: replace each {{placeholder}} before using the mock.',
+		redactedHeaders: 'Headers left out because their value was hidden: {{names}}.',
 	},
 	importValidation: {
 		ruleNotObject: 'rule is not an object',

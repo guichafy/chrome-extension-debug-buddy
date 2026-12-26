@@ -1,5 +1,5 @@
 import type { RedactionConfig } from '../types';
-import { DEFAULT_REDACTION_CONFIG } from './defaults';
+import { DEFAULT_REDACTION_CONFIG, SUPERSEDED_DEFAULT_PATTERNS } from './defaults';
 
 const STORAGE_KEY = 'privacyConfig';
 
@@ -20,12 +20,24 @@ export function validateRedactionConfig(config: RedactionConfig): void {
 	}
 }
 
+function replaceSupersededPatterns(patterns: string[]): string[] {
+	return patterns.map((pattern) =>
+		Object.hasOwn(SUPERSEDED_DEFAULT_PATTERNS, pattern)
+			? SUPERSEDED_DEFAULT_PATTERNS[pattern]
+			: pattern,
+	);
+}
+
 export async function getPrivacyConfig(): Promise<RedactionConfig> {
 	const stored = await chrome.storage.local.get(STORAGE_KEY);
 	const raw = stored[STORAGE_KEY] as Partial<RedactionConfig> | undefined;
 	if (!raw) return DEFAULT_REDACTION_CONFIG;
 	const merged: RedactionConfig = { ...DEFAULT_REDACTION_CONFIG, ...raw };
-	return merged;
+	return {
+		...merged,
+		bodyRegex: replaceSupersededPatterns(merged.bodyRegex),
+		consoleRegex: replaceSupersededPatterns(merged.consoleRegex),
+	};
 }
 
 export async function setPrivacyConfig(config: RedactionConfig): Promise<void> {

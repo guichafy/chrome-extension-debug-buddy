@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Checkbox } from '@/components/ui/checkbox';
 import { isSensitiveHeader, maskHeaderValue } from '@/domain/sensitiveHeaders';
+import { REDACTION_PLACEHOLDER } from '@/lib/session/privacy/defaults';
 import type { HeaderMatcher, Matcher, RuleStage } from '@/types/rules';
 
 export interface HeaderMatcherSource {
@@ -136,7 +137,11 @@ export function HeaderMatcherSelector({
 										<Checkbox
 											checked={checked}
 											onCheckedChange={() => handleToggle(row)}
-											disabled={row.sensitive && row.value.length === 0}
+											disabled={
+												!checked &&
+												((row.sensitive && row.value.length === 0) ||
+													row.value === REDACTION_PLACEHOLDER)
+											}
 										/>
 									</td>
 									<td className="px-3 py-2 text-xs uppercase">{row.headerType}</td>

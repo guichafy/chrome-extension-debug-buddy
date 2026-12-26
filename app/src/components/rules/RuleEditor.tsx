@@ -64,6 +64,8 @@ interface RuleEditorProps {
 	 * fixo.
 	 */
 	samplePayload?: string;
+	/** Aviso sobre o rascunho inicial, visível em todos os passos. */
+	notice?: string;
 }
 
 type EditorView = 'welcome' | 'editor';
@@ -154,6 +156,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	initialDraft,
 	headerMatcherSource,
 	samplePayload,
+	notice,
 }) => {
 	const { t } = useTranslation(['ruleEditor', 'rules', 'common']);
 	const STEPS = skipTypeStep ? STEPS_WITHOUT_TYPE : FULL_STEPS;
@@ -948,6 +951,19 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 						<PresetWelcome onSelectBlank={startBlank} onSelectPreset={applyTemplateDraft} />
 					) : (
 						<>
+							{notice && (
+								<div
+									className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
+									role="status"
+									data-testid="rule-wizard-notice"
+								>
+									<LucideIcon
+										name="alert-triangle"
+										className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+									/>
+									{notice}
+								</div>
+							)}
 							<nav
 								aria-label={t('steps.navAriaLabel')}
 								className="flex items-center justify-between gap-2 border-y py-3"

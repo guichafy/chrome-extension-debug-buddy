@@ -257,6 +257,7 @@ const CommandCenter: React.FC = () => {
 					open
 					mode="create"
 					initialDraft={draftResult.draft}
+					notice={draftResult.notice}
 					headerMatcherSource={headerMatcherSource}
 					samplePayload={samplePayload}
 					onOpenChange={(open) => {

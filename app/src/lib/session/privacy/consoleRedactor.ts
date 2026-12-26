@@ -1,6 +1,5 @@
 import type { ConsoleArgPreview, RedactionConfig } from '../types';
-import { REDACTION_PLACEHOLDER } from './defaults';
-import { compileRegexList } from './regexCompiler';
+import { redactText } from './textRedactor';
 
 /**
  * Sanitiza um array de ConsoleArgPreview substituindo matches em `description`
@@ -11,18 +10,7 @@ export function redactConsoleArgs(
 	config: RedactionConfig,
 ): ConsoleArgPreview[] {
 	if (!config.enabled || !config.consoleEnabled) return args;
-	// Flag g obrigatória — varredura completa em strings de description.
-	const regexes = compileRegexList(config.consoleRegex, 'g');
-
-	const sweep = (s: string): string => {
-		let out = s;
-		for (const r of regexes) {
-			// reset lastIndex porque RegExp com flag g é stateful entre chamadas.
-			r.lastIndex = 0;
-			out = out.replace(r, REDACTION_PLACEHOLDER);
-		}
-		return out;
-	};
+	const sweep = (s: string): string => redactText(s, config.consoleRegex);
 
 	return args.map((arg) => ({
 		...arg,

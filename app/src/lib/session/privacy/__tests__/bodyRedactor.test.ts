@@ -50,4 +50,50 @@ describe('redactBody', () => {
 			redactBody('foo', { ...DEFAULT_REDACTION_CONFIG, bodyRegex: ['(broken'] }),
 		).toThrow(SyntaxError);
 	});
+
+	const redact = (text: string) => redactBody(text, DEFAULT_REDACTION_CONFIG);
+
+	it('mantém timestamps, IDs e números decimais longos', () => {
+		const body = JSON.stringify({
+			createdAt: 1700000000000,
+			id: 1234567890123456,
+			uuid: '550e8400-e29b-41d4-a716-446655440000',
+			ratio: 0.4111111111111111,
+			dates: '2023-10-05 2023-10-06',
+			phone: '5511 99999 1234 5511',
+		});
+		expect(redact(body)).toBe(body);
+	});
+
+	it('redige cartões das bandeiras comuns, com ou sem separador', () => {
+		for (const pan of [
+			'4111111111111111',
+			'5555-5555-5555-4444',
+			'2223003122003222',
+			'378282246310005',
+			'3782 822463 10005',
+			'30569309025904',
+			'6362970000457013',
+			'6062825624254001',
+		]) {
+			expect(redact(`cartão ${pan}, ok`), pan).toBe('cartão [REDACTED], ok');
+		}
+	});
+
+	it('o JSON continua válido, com as chaves e o restante intactos', () => {
+		const body =
+			'{"password": "a\\"b", "token":"t", "pan": 4111111111111111, "list":[4111111111111111,2], "note":"nº 4111111111111111, fim"}';
+		expect(JSON.parse(redact(body))).toEqual({
+			password: '[REDACTED]',
+			token: '[REDACTED]',
+			pan: '[REDACTED]',
+			list: ['[REDACTED]', 2],
+			note: 'nº [REDACTED], fim',
+		});
+	});
+
+	it('é idempotente', () => {
+		const once = redact('{"password":"x","pan":4111111111111111}');
+		expect(redact(once)).toBe(once);
+	});
 });

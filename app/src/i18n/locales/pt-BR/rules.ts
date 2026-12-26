@@ -119,6 +119,11 @@ const rules = {
 		unsupportedType: "Quick Mock não suporta o tipo de ação '{{type}}'.",
 		headerValueMissing: 'Header "{{name}}" foi marcado mas não tem valor capturado.',
 		binaryBody: 'O corpo desta resposta é binário e não pode virar mock de texto.',
+		headerValueRedacted:
+			'O valor do header "{{name}}" foi ocultado pela privacidade e não serve como condição.',
+		redactedBody:
+			'O corpo capturado tem valores ocultados pela privacidade: troque cada {{placeholder}} por um valor antes de usar o mock.',
+		redactedHeaders: 'Headers deixados de fora porque o valor foi ocultado: {{names}}.',
 	},
 	importValidation: {
 		ruleNotObject: 'regra não é objeto',

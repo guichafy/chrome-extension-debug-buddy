@@ -1,4 +1,5 @@
 import { i18n } from '@/i18n/instance';
+import { REDACTION_PLACEHOLDER } from '@/lib/session/privacy/defaults';
 import type { InterceptedResponse } from '@/types/intercepted';
 import type {
 	Action,
@@ -23,7 +24,11 @@ export interface BuildRuleDraftOptions {
 }
 
 export type QuickMockErrorCode =
-	'method_missing' | 'capture_error' | 'header_value_missing' | 'binary_body';
+	| 'method_missing'
+	| 'capture_error'
+	| 'header_value_missing'
+	| 'header_value_redacted'
+	| 'binary_body';
 
 export interface QuickMockError {
 	code: QuickMockErrorCode;
@@ -31,7 +36,7 @@ export interface QuickMockError {
 }
 
 export type BuildRuleDraftResult =
-	{ ok: true; draft: RuleDraft } | { ok: false; error: QuickMockError };
+	{ ok: true; draft: RuleDraft; notice?: string } | { ok: false; error: QuickMockError };
 
 // Subset de ActionType que o Quick Mock oferece como ponto de partida ao
 // transformar uma request real em regra. Não inclui `requestModify`/
@@ -67,8 +72,31 @@ function getResponseBody(req: InterceptedResponse): string | undefined {
 	return req.body;
 }
 
+// O histórico guarda a resposta já redigida: o valor real não existe mais. Um
+// header ocultado fica fora do mock — enviá-lo gravaria `[REDACTED]` como cookie
+// ou token na página. No corpo ele permanece visível, para ser preenchido.
+function isRedacted(value: string): boolean {
+	return value.includes(REDACTION_PLACEHOLDER);
+}
+
+function describeRedaction(request: InterceptedResponse): string | undefined {
+	const headers = Object.entries(getResponseHeaders(request))
+		.filter(([, value]) => isRedacted(value))
+		.map(([name]) => name);
+	const notices: string[] = [];
+	if (isRedacted(getResponseBody(request) ?? '')) {
+		notices.push(i18n.t('rules:quickMock.redactedBody', { placeholder: REDACTION_PLACEHOLDER }));
+	}
+	if (headers.length > 0) {
+		notices.push(i18n.t('rules:quickMock.redactedHeaders', { names: headers.join(', ') }));
+	}
+	return notices.length > 0 ? notices.join(' ') : undefined;
+}
+
 function buildMockAction(request: InterceptedResponse): MockAction {
-	const responseHeaders = getResponseHeaders(request);
+	const responseHeaders = Object.fromEntries(
+		Object.entries(getResponseHeaders(request)).filter(([, value]) => !isRedacted(value)),
+	);
 	const responseBody = getResponseBody(request);
 	return {
 		type: 'mock',
@@ -150,6 +178,15 @@ export function buildRuleDraftFromRequest(
 				},
 			};
 		}
+		if (isRedacted(selection.value)) {
+			return {
+				ok: false,
+				error: {
+					code: 'header_value_redacted',
+					message: i18n.t('rules:quickMock.headerValueRedacted', { name: selection.name }),
+				},
+			};
+		}
 		const headerMatcher: HeaderMatcher = {
 			type: 'header',
 			enabled: true,
@@ -190,5 +227,6 @@ export function buildRuleDraftFromRequest(
 		actions: [action],
 	};
 
-	return { ok: true, draft };
+	const notice = options.type === 'mock' ? describeRedaction(request) : undefined;
+	return { ok: true, draft, ...(notice ? { notice } : {}) };
 }
