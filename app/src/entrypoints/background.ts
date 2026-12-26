@@ -164,7 +164,9 @@ interface RequestStageEffects {
 	delayMs?: number;
 	editedAtRuntime?: true;
 }
-const requestStageEffects: Map<string, RequestStageEffects> = new Map();
+// O CDP pode ecoar no Response stage a request já editada. Guardamos o
+// original só para os diffs e apenas até o desfecho, separado do registro público.
+const requestStageEffects = new Map<string, RequestStageEffects & { original?: RequestSnapshot }>();
 // Cap defensivo: se uma request alterada no Request stage nunca chegar ao
 // Response stage (redirect, abort, falha), a entry é podada por
 // Network.loadingFailed; ainda assim limitamos o tamanho para evitar
@@ -1691,6 +1693,8 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		}
 
 		if (entry.stage === 'request') {
+			const previous = requestStageEffects.get(requestId);
+			if (!previous) throw new Error(`Missing request stage effects for ${requestId}`);
 			const paused = pausedRequestOf(entry);
 			const edited: RequestSnapshot = {
 				url: edit.url ?? paused.url,
@@ -1705,13 +1709,11 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 			if (gone) return gone;
 			// O diff da edição vai com os efeitos da chain: o Response stage o grava já
 			// redigido. `request.*` continua sendo o que a página enviou.
-			const { requestModified: _beforeEdit, ...effects } = requestStageEffects.get(requestId) ?? {
-				appliedTypes: ['breakpoint'],
-			};
+			const { requestModified: _beforeEdit, original: _original, ...effects } = previous;
 			const requestModified = diffRequestSnapshots(entry.original.request, edited);
 			requestStageEffects.set(requestId, {
 				...effects,
-				...(requestModified ? { requestModified } : {}),
+				...(requestModified ? { requestModified, original: entry.original.request } : {}),
 				editedAtRuntime: true,
 			});
 			pendingInterceptions.delete(requestId);
@@ -3315,7 +3317,10 @@ async function handleRequestPaused(params: any): Promise<void> {
 				const oldest = requestStageEffects.keys().next().value;
 				if (oldest !== undefined) requestStageEffects.delete(oldest);
 			}
-			requestStageEffects.set(requestId, effects);
+			requestStageEffects.set(
+				requestId,
+				requestModified ? { ...effects, original: initialRequestSnapshot } : effects,
+			);
 			// Linka o fetchId já no Request stage para que Network.loadingFailed
 			// localize e pode estes efeitos (e a pendência do breakpoint) se a
 			// request morrer antes da resposta.
@@ -3534,8 +3539,17 @@ function consumeRequestStageEffects(
 		const responseTypes = toHistoryAppliedTypes(executed);
 		if (!effects) return { appliedTypes: responseTypes };
 		const appliedTypes = executed.length > 0 ? responseTypes : [];
+		const { original, ...history } = effects;
 		return {
-			...effects,
+			...history,
+			...(original && {
+				url: original.url,
+				method: original.method,
+				request: {
+					headers: original.headers,
+					...(original.postData !== undefined && { postData: original.postData }),
+				},
+			}),
 			appliedTypes: [...new Set([...effects.appliedTypes, ...appliedTypes])],
 		};
 	};
