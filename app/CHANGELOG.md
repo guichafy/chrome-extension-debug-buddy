@@ -1,3 +1,10 @@
+## [0.15.1](https://github.com/guichafy/chrome-extension-debug-buddy/compare/v0.15.0...v0.15.1) (2026-12-26)
+
+### Bug Fixes
+
+* **interception:** harden lifecycle cleanup and leak detection ([d8c7b19](https://github.com/guichafy/chrome-extension-debug-buddy/commit/d8c7b19cb302c408bf08ddae944555b87f225979))
+* **interception:** prune pending breakpoints on navigation and failure ([914a5ef](https://github.com/guichafy/chrome-extension-debug-buddy/commit/914a5ef38cb8c6e99d9fac4a1ed01bf1c67203bc))
+
 ## [0.15.0](https://github.com/guichafy/chrome-extension-debug-buddy/compare/v0.14.0...v0.15.0) (2026-11-02)
 
 ### Features
