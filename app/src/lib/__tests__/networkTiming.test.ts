@@ -62,6 +62,26 @@ describe('NetworkTimingTracker', () => {
 		expect(emitted).toEqual([]);
 	});
 
+	it('discardByNetworkId retorna o fetchRequestId da entrada descartada', () => {
+		tracker.handleNetworkEvent('Network.requestWillBeSent', { requestId: 'n10', timestamp: 1.0 });
+		tracker.linkFetchId('n10', 'fetch-10');
+		expect(tracker.discardByNetworkId('n10')).toBe('fetch-10');
+		expect(tracker.discardByNetworkId('n10')).toBeUndefined();
+		expect(tracker.discardByNetworkId(undefined)).toBeUndefined();
+	});
+
+	it('mantém no máximo 2000 entradas e descarta a mais antiga (cap)', () => {
+		for (let i = 0; i < 2001; i++) {
+			tracker.handleNetworkEvent('Network.requestWillBeSent', {
+				requestId: `cap-${i}`,
+				timestamp: i,
+			});
+			tracker.linkFetchId(`cap-${i}`, `fetch-${i}`);
+		}
+		expect(tracker.discardByNetworkId('cap-0')).toBeUndefined();
+		expect(tracker.discardByNetworkId('cap-1')).toBe('fetch-1');
+	});
+
 	it('ignora eventos Network fora da allowlist', () => {
 		tracker.handleNetworkEvent('Network.dataReceived', { requestId: 'n7', timestamp: 1.0 });
 		tracker.handleNetworkEvent('Network.responseReceivedExtraInfo', {
