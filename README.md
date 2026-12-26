@@ -58,14 +58,19 @@ npm run build
 
 Every request from the target tab shows up in one table with its interception
 type (pass-through, mock, modified, transform, delay, block, breakpoint),
-duration, size, method, URL, and status. The header shows live metrics
-(requests, bytes transferred, resources) and the filter bar accepts `method:`,
-`status:`, `state:`, or free text. History is persisted in IndexedDB, so it
-survives closing the UI.
+duration, size, method, URL, and status. The footer shows session metrics.
+Use the **4xx**, **5xx**, and **≥ 1 s** shortcuts or combine `method:`,
+`status:`, `state:`, and free text. Duration bars compare each request with
+the slowest one on the current page. History is persisted in IndexedDB, so
+it survives closing the UI.
 
 Click a row to open the **inspector** with Overview, Request, and Response
 tabs, plus a **Modifications** tab whenever a rule rewrote the request or
 response. **Create rule** turns a real capture into a pre-filled rule.
+Use <kbd>↑</kbd> and <kbd>↓</kbd> in the list to compare requests. On wide
+screens, the icon beside the close button moves the inspector to the right
+or below the list. In a narrow side panel, the inspector opens below the list
+and the URL spans two lines to keep the path visible.
 
 ![Request inspector open on a mocked request](docs/images/request-inspector.png)
 

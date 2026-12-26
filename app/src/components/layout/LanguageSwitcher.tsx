@@ -30,7 +30,7 @@ export function LanguageSwitcher() {
 	return (
 		<div className="flex flex-col gap-1">
 			<Select value={i18n.language} onValueChange={handleChange}>
-				<SelectTrigger aria-label={t('language.label')} className="h-8 gap-2 text-xs">
+				<SelectTrigger aria-label={t('language.label')} className="h-7 gap-1 px-1.5 text-xs">
 					<LucideIcon name="languages" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 					<SelectValue />
 				</SelectTrigger>

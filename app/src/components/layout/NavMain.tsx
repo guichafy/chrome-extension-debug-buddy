@@ -8,6 +8,7 @@ import {
 	SidebarMenuItem,
 	SidebarMenuButton,
 	SidebarMenuBadge,
+	useSidebar,
 } from '@/components/ui/sidebar';
 
 interface NavItem {
@@ -24,25 +25,25 @@ interface NavMainProps {
 
 export function NavMain({ items, className }: NavMainProps) {
 	const { t } = useTranslation('layout');
+	const { isMobile, setOpenMobile } = useSidebar();
 	return (
 		<div className={cn('py-2', className)}>
-			<div className="px-3 py-2">
-				<h2 className="mb-2 px-2 text-xs font-semibold tracking-tight">{t('nav.section')}</h2>
+			<nav aria-label={t('nav.section')} className="px-2">
 				<SidebarMenu>
 					{items.map((item) => (
 						<SidebarMenuItem key={item.path}>
-							<SidebarMenuButton asChild>
+							<SidebarMenuButton
+								asChild
+								className="h-8 gap-2.5 rounded-sm border-l-2 border-transparent text-[13px] text-muted-foreground aria-[current=page]:border-primary aria-[current=page]:bg-accent/70 aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:[&>svg]:text-primary"
+							>
 								<NavLink
+									onClick={() => {
+										if (isMobile) setOpenMobile(false);
+									}}
 									to={item.path}
-									className={({ isActive }) =>
-										cn(
-											'transition-colors',
-											isActive ? 'text-primary font-medium' : 'text-foreground',
-										)
-									}
 									end={item.path === '/'}
 								>
-									<LucideIcon name={item.icon} className="mr-2 h-4 w-4" />
+									<LucideIcon name={item.icon} className="size-4" />
 									<span>{item.title}</span>
 									{item.count !== undefined && item.count > 0 && (
 										<SidebarMenuBadge>{item.count}</SidebarMenuBadge>
@@ -52,7 +53,7 @@ export function NavMain({ items, className }: NavMainProps) {
 						</SidebarMenuItem>
 					))}
 				</SidebarMenu>
-			</div>
+			</nav>
 		</div>
 	);
 }

@@ -34,6 +34,10 @@ const layout: Translation<typeof source> = {
 		liveInsightsDescription: 'Real-time stack detections and recommendations for the target tab.',
 	},
 	metrics: {
+		active: 'Analysis active',
+		inactive: 'Analysis stopped',
+		ttfb: 'Avg TTFB {{value}} ms',
+		failed: 'Failures (HTTP or capture) · {{total}}',
 		noRequestsYet: 'No requests yet',
 		requests_one: '{{count}} request',
 		requests_other: '{{count}} requests',

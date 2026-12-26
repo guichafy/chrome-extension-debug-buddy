@@ -1,0 +1,5 @@
+# Os testes de Vitest e Playwright também fazem parte do gate.
+node_modules/
+dist/
+app/e2e/evidence/
+tests/semgrep/

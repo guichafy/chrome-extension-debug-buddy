@@ -29,7 +29,7 @@ function formatBytes(bytes: number): string {
 // O switch só decide se o auto-start vai disparar na próxima interceptação.
 //
 // Quando há sessão ativa (status.active && interceptionActive), exibe métricas
-// (size/duration) + dot pulsante + warning quando próximo do limite. Substitui
+// (size/duration) + indicador + warning quando próximo do limite. Substitui
 // o RecordingBanner descontinuado consolidando tudo dentro do header.
 export function RecordingToggle({ tabId, interceptionActive }: Props) {
 	const { t } = useTranslation('sessions');
@@ -91,20 +91,18 @@ export function RecordingToggle({ tabId, interceptionActive }: Props) {
 			onCheckedChange={onToggle}
 			disabled={switchDisabled}
 			aria-label={t('recording.label')}
-			className={isRecording ? 'data-[state=checked]:bg-red-600' : undefined}
+			title={t('recording.label')}
+			className="h-4 w-7 data-[state=checked]:bg-primary/70 [&>span]:size-3 [&>span]:data-[state=checked]:translate-x-3"
 		/>
 	);
 
 	return (
 		<div className="flex items-center gap-2">
-			<Label htmlFor="recording-switch" className="flex items-center gap-1.5 text-sm">
+			<Label htmlFor="recording-switch" className="flex items-center gap-1.5 text-xs">
 				{isRecording && (
-					<span
-						className="inline-block h-2 w-2 animate-pulse rounded-full bg-red-500"
-						aria-hidden="true"
-					/>
+					<span className="inline-block size-1.5 rounded-full bg-destructive" aria-hidden="true" />
 				)}
-				{t('recording.label')}
+				<span className="hidden min-[350px]:inline">{t('recording.label')}</span>
 			</Label>
 
 			{isRecording ? (
@@ -115,7 +113,7 @@ export function RecordingToggle({ tabId, interceptionActive }: Props) {
 								{switchEl}
 								<span
 									role="status"
-									className="font-mono text-muted-foreground text-xs tabular-nums"
+									className="hidden font-mono text-muted-foreground text-xs tabular-nums lg:inline"
 									aria-label={t('recording.statusAriaLabel', {
 										size: formatBytes(status.sizeBytes),
 										sizeLimit: SIZE_LIMIT_MB,
@@ -126,7 +124,7 @@ export function RecordingToggle({ tabId, interceptionActive }: Props) {
 									{formatBytes(status.sizeBytes)} · {durationMin.toFixed(1)}m
 								</span>
 								{nearLimit && (
-									<output className="rounded bg-yellow-300 px-1.5 py-0.5 font-semibold text-[10px] text-red-900">
+									<output className="max-w-20 text-[10px] text-warning">
 										{t('recording.nearLimit')}
 									</output>
 								)}

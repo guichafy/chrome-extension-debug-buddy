@@ -1,4 +1,10 @@
-import type { InterceptionErrorCode, SetTargetTabErrorCode } from '@/types/messages';
+import type {
+	InterceptionErrorCode,
+	Message,
+	MessageAction,
+	MessageResponse,
+	SetTargetTabErrorCode,
+} from '@/types/messages';
 import type { Protocol } from 'devtools-protocol/types/protocol';
 import { ensureContentScriptsInjected } from '@/lib/contentScriptInjection';
 import { indexedDBService } from '@/lib/indexedDB';
@@ -98,18 +104,15 @@ import type { CompiledTech, TechHit } from '@/lib/insights/types';
  * envia `{ ok: false, error: String(err) }` — o sender decide se renderiza.
  */
 export function runAsyncHandler<T>(
-	fn: (
-		message: import('@/types/messages').Message,
-		sender: chrome.runtime.MessageSender,
-	) => Promise<T>,
+	fn: (message: Message, sender: chrome.runtime.MessageSender) => Promise<T>,
 ): (
-	message: import('@/types/messages').Message,
+	message: Message,
 	sender: chrome.runtime.MessageSender,
-	sendResponse: (response: import('@/types/messages').MessageResponse) => void,
+	sendResponse: (response: MessageResponse) => void,
 ) => true {
 	return (message, sender, sendResponse) => {
 		fn(message, sender)
-			.then((result) => sendResponse(result as import('@/types/messages').MessageResponse))
+			.then((result) => sendResponse(result as MessageResponse))
 			.catch((err) => sendResponse({ ok: false, error: String(err) }));
 		return true;
 	};
@@ -133,7 +136,7 @@ export function requireField<T>(
 }
 
 type ActionHandler = (
-	message: import('@/types/messages').Message,
+	message: Message,
 	sender: chrome.runtime.MessageSender,
 	sendResponse: (response: unknown) => void,
 ) => boolean | undefined;
@@ -2180,7 +2183,7 @@ const handleAngularHttpTag: ActionHandler = (message, _sender, _sendResponse) =>
 
 // ─── Mapa de dispatch ─────────────────────────────────────────────────────────
 
-const messageHandlers: Partial<Record<import('@/types/messages').MessageAction, ActionHandler>> = {
+const messageHandlers: Partial<Record<MessageAction, ActionHandler>> = {
 	startDebugging: handleStartDebugging,
 	stopDebugging: handleStopDebugging,
 	getDebuggingStatus: handleGetDebuggingStatus,
@@ -2225,7 +2228,7 @@ chrome.runtime.onMessage.addListener(
 			return false;
 		}
 
-		const message = raw as import('@/types/messages').Message;
+		const message = raw as Message;
 		if (!message?.action) {
 			return false;
 		}

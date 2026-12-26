@@ -1,366 +1,368 @@
-'use client';
-
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
 	type ColumnDef,
-	type ColumnFiltersState,
-	type ColumnVisibilityState,
 	type SortingState,
+	type ColumnVisibilityState,
 	flexRender,
 	useTable,
 } from '@tanstack/react-table';
-
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from '@/components/ui/table';
-import { getRequestTableLabels } from './tableLabels';
-
+import { ArrowDown, ArrowUp, Columns3 } from 'lucide-react';
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { LucideIcon } from '@/components/ui/lucide-icon';
 import { type RequestTableFeatures, requestTableFeatures } from './tableFeatures';
+import type { RequestRow } from './columns';
+import { getRequestTableLabels } from './tableLabels';
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
 
-interface DataTableProps<TData extends { id: string }> {
-	columns: ColumnDef<RequestTableFeatures, TData>[];
-	data: TData[];
+interface DataTableProps {
+	columns: ColumnDef<RequestTableFeatures, RequestRow>[];
+	data: RequestRow[];
 	onSelect: (requestId: string) => void;
 	onClearHistory?: () => void;
 	selectedRowId?: string;
-	/** Slot opcional para a barra de filtros — renderizado acima da tabela. */
 	filterSlot?: React.ReactNode;
-	/** Linhas que devem receber a classe pending-row-halo. */
+	emptyHint?: string;
 	pendingRowIds?: Set<string>;
 }
 
-export function DataTable<TData extends { id: string }>({
+// A largura útil muda ao abrir o inspetor ou recolher a navegação, mesmo sem
+// resize da janela. Apenas escolhas explícitas substituem a disposição automática.
+function useColumnLayout() {
+	const container = React.useRef<HTMLDivElement>(null);
+	const [width, setWidth] = React.useState<number | null>(null);
+	const [overrides, setOverrides] = React.useState<ColumnVisibilityState>({});
+	React.useLayoutEffect(() => {
+		const element = container.current;
+		if (!element) return;
+		const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
+	const columnVisibility = React.useMemo(
+		() => ({
+			timestamp: width === null || width >= 590,
+			duration: width === null || width >= 430,
+			transferSize: width === null || width >= 710,
+			tipo: width === null || width >= 860,
+			requestType: width !== null && width >= 1080,
+			mimeType: false,
+			...overrides,
+		}),
+		[overrides, width],
+	);
+	return { container, columnVisibility, setOverrides, width };
+}
+
+export function DataTable({
 	columns,
 	data,
 	onSelect,
 	onClearHistory,
 	selectedRowId,
 	filterSlot,
+	emptyHint,
 	pendingRowIds,
-}: DataTableProps<TData>) {
-	// useTranslation re-renderiza a tabela (e as cells, que leem
-	// getRequestTableLabels) quando o idioma muda.
+}: DataTableProps) {
 	const { t } = useTranslation('commandCenter');
 	const columnLabels = getRequestTableLabels().columns;
-	const columnLabel = (id: string): string =>
-		id in columnLabels ? columnLabels[id as keyof typeof columnLabels] : id;
-	// Estados para a tabela
-	const [sorting, setSorting] = React.useState<SortingState>([
-		{ id: 'timestamp', desc: true }, // Ordenar por timestamp decrescente por padrão
-	]);
-	const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
-	const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>({
-		requestType: false, // Ocultar a coluna 'requestType' por padrão
-		mimeType: false, // Ocultar a coluna 'mimeType' por padrão
-	});
-	const [rowSelection, setRowSelection] = React.useState({});
+	const columnLabel = (id: string) => columnLabels[id as keyof typeof columnLabels];
+	const { container, columnVisibility, setOverrides, width } = useColumnLayout();
+	const [sorting, setSorting] = React.useState<SortingState>([{ id: 'timestamp', desc: true }]);
+	const [pagination, setPagination] = React.useState({ pageIndex: 0, pageSize: 30 });
+	const scrollArea = React.useRef<HTMLDivElement>(null);
 
-	// Estado persistente para paginação
-	const [pagination, setPagination] = React.useState({
-		pageIndex: 0,
-		pageSize: 10,
-	});
+	// Ao acoplar o inspetor, a área da lista pode encolher e ocultar a seleção.
+	React.useLayoutEffect(() => {
+		const area = scrollArea.current;
+		if (!area || selectedRowId === undefined) return;
+		const observer = new ResizeObserver(() => {
+			area.querySelector('tr[data-state="selected"]')?.scrollIntoView({
+				block: 'nearest',
+				inline: 'nearest',
+			});
+		});
+		observer.observe(area);
+		return () => observer.disconnect();
+	}, [selectedRowId]);
 
-	// Reset para página 0 só quando o dataset encolhe — mantém o intent original
-	// ("filtro restritivo / clear history → vai pra página 0") mas evita yankar
-	// o usuário ao receber requests live (always-live-tail).
+	// Uma captura nova não deve tirar o usuário da página atual.
 	const previousLengthRef = React.useRef(data.length);
 	React.useEffect(() => {
-		const shrunk = previousLengthRef.current > data.length;
-		previousLengthRef.current = data.length;
-		if (shrunk) {
+		if (previousLengthRef.current > data.length) {
 			setPagination((prev) => (prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 }));
 		}
+		previousLengthRef.current = data.length;
 	}, [data.length]);
 
-	// Inicializa a tabela
+	// biome-ignore lint/correctness/useExhaustiveDependencies: rolar só ao mudar de página ou ordenação, nunca na chegada de tráfego
+	React.useLayoutEffect(() => {
+		if (scrollArea.current) scrollArea.current.scrollTop = 0;
+	}, [pagination, sorting]);
+
 	const table = useTable({
-		features: requestTableFeatures,
 		data,
 		columns,
+		features: requestTableFeatures,
 		getRowId: (row) => row.id,
 		onSortingChange: setSorting,
-		onColumnFiltersChange: setColumnFilters,
-		onColumnVisibilityChange: setColumnVisibility,
-		onRowSelectionChange: setRowSelection,
 		onPaginationChange: setPagination,
 		autoResetPageIndex: false,
-		state: {
-			sorting,
-			columnFilters,
-			columnVisibility,
-			rowSelection,
-			pagination,
-		},
-		meta: {
-			onSelect,
-		},
+		state: { sorting, columnVisibility, pagination },
 	});
 
-	// Trava o pageIndex no último válido quando o dataset encolhe (ex.: limpar
-	// histórico, filtro novo) — evita ficar "preso" numa página vazia.
-	React.useEffect(() => {
-		if (data.length > 0 && pagination.pageIndex > 0) {
-			const maxPageIndex = Math.max(0, Math.ceil(data.length / pagination.pageSize) - 1);
-			if (pagination.pageIndex > maxPageIndex) {
-				setPagination((prev) => ({
-					...prev,
-					pageIndex: maxPageIndex,
-				}));
-			}
-		}
-	}, [data.length, pagination.pageIndex, pagination.pageSize]);
+	const rows = table.getRowModel().rows;
+	// Escala linear comum às linhas visíveis. Zero e ausência não geram barras.
+	let maxDuration = 0;
+	for (const row of rows) {
+		const duration = row.original.request.duration;
+		if (duration !== undefined && duration > maxDuration) maxDuration = duration;
+	}
+	const visible = table.getVisibleLeafColumns();
+	const columnWidth = (id: string, size: number) =>
+		id === 'duration' && width !== null && width >= 880 ? size + 72 : size;
+	const minWidth = visible.reduce(
+		(sum, col) => sum + (col.id === 'url' ? 134 : columnWidth(col.id, col.getSize())),
+		0,
+	);
+
+	const moveSelection = (event: React.KeyboardEvent<HTMLTableSectionElement>) => {
+		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+		const current = (event.target as HTMLElement).closest('tr');
+		if (!current) return;
+		event.preventDefault();
+		const next =
+			event.key === 'ArrowDown' ? current.nextElementSibling : current.previousElementSibling;
+		const button = next?.querySelector('button');
+		button?.focus();
+		button?.click();
+	};
 
 	return (
-		<div className="space-y-4 flex flex-col min-h-0">
-			<div className="flex flex-col sm:flex-row items-start justify-between gap-4 flex-shrink-0">
-				<div className="flex w-full sm:flex-1 items-center gap-2">{filterSlot}</div>
-				<div className="flex items-center gap-2">
-					{onClearHistory && (
+		<div ref={container} className="@container flex h-full min-h-0 min-w-0 flex-col">
+			<div className="flex shrink-0 items-center gap-1 border-b bg-card px-2 py-1.5">
+				{filterSlot}
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
 						<Button
-							variant="outline"
+							variant="ghost"
 							size="sm"
-							onClick={onClearHistory}
-							className="text-xs bg-red-500/10 border-red-500/30 text-red-300 hover:bg-red-500/20"
+							className="h-7 shrink-0 gap-1.5 px-1.5 text-xs text-muted-foreground"
+							aria-label={t('table.columnsMenu')}
+							title={t('table.columnsMenu')}
 						>
-							<LucideIcon name="trash" className="h-4 w-4 mr-1" />
-							{t('table.clearHistory')}
+							<Columns3 aria-hidden="true" />
+							<span className="hidden @[760px]:inline">{t('table.columnsMenu')}</span>
 						</Button>
-					)}
-					<DropdownMenu>
-						<DropdownMenuTrigger asChild>
-							<Button variant="outline" className="ml-auto">
-								{t('table.columnsMenu')}
-							</Button>
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end">
-							{table
-								.getAllColumns()
-								.filter((column) => column.getCanHide())
-								.map((column) => {
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end">
+						{table
+							.getAllLeafColumns()
+							.filter((column) => column.getCanHide())
+							.map((column) => (
+								<DropdownMenuCheckboxItem
+									key={column.id}
+									checked={column.getIsVisible()}
+									onCheckedChange={(value) =>
+										setOverrides((previous) => ({ ...previous, [column.id]: value }))
+									}
+								>
+									{columnLabel(column.id)}
+								</DropdownMenuCheckboxItem>
+							))}
+						<DropdownMenuSeparator />
+						<DropdownMenuItem onSelect={() => setOverrides({})}>
+							{t('table.autoColumns')}
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+				{onClearHistory && (
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label={t('table.clearHistory')}
+						title={t('table.clearHistory')}
+						onClick={onClearHistory}
+						className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+					>
+						<LucideIcon name="trash" />
+					</Button>
+				)}
+			</div>
+			<div
+				className="data-table-container min-h-0 flex-1 overflow-auto scroll-pt-8"
+				ref={scrollArea}
+			>
+				<table
+					className="w-full table-fixed border-separate border-spacing-0 text-xs tabular-nums"
+					style={{ minWidth, '--max-duration': maxDuration } as React.CSSProperties}
+				>
+					<TableHeader className="sticky top-0 z-10 bg-muted">
+						{table.getHeaderGroups().map((group) => (
+							<TableRow key={group.id} className="hover:bg-transparent">
+								{group.headers.map(({ id, column }) => {
+									const sorted = column.getIsSorted();
+									const Arrow = sorted === 'desc' ? ArrowDown : ArrowUp;
+									const right = id === 'duration' || id === 'transferSize';
 									return (
-										<DropdownMenuCheckboxItem
-											key={column.id}
-											className="capitalize"
-											checked={column.getIsVisible()}
-											onCheckedChange={(value) => column.toggleVisibility(!!value)}
+										<TableHead
+											key={id}
+											style={{
+												width: id === 'url' ? undefined : columnWidth(id, column.getSize()),
+											}}
+											aria-sort={
+												sorted ? (sorted === 'desc' ? 'descending' : 'ascending') : undefined
+											}
+											className="h-7 border-r border-b px-0 last:border-r-0"
 										>
-											{columnLabel(column.id)}
-										</DropdownMenuCheckboxItem>
+											<button
+												type="button"
+												className={cn(
+													'flex h-full w-full cursor-pointer items-center gap-1 px-2 hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+													right && 'justify-end',
+													sorted && 'text-foreground',
+												)}
+												onClick={() => column.toggleSorting(sorted === 'asc')}
+												aria-label={columnLabel(id)}
+												title={id === 'duration' ? t('table.durationScale') : columnLabel(id)}
+											>
+												{id === 'statusCode' ? t('filterFields.status') : columnLabel(id)}
+												{sorted && (
+													<Arrow aria-hidden="true" className="size-3 shrink-0 text-primary" />
+												)}
+											</button>
+										</TableHead>
 									);
 								})}
-						</DropdownMenuContent>
-					</DropdownMenu>
-				</div>
-			</div>
-			<div className="rounded-md border overflow-auto data-table-container flex-1 min-h-0">
-				<Table className="w-full table-fixed">
-					<TableHeader className="sticky top-0 bg-background z-10">
-						{table.getHeaderGroups().map((headerGroup) => (
-							<TableRow key={headerGroup.id}>
-								{headerGroup.headers.map((header) => (
-									<TableHead
-										key={header.id}
-										style={{
-											width:
-												header.column.getSize() !== 150
-													? `${header.column.getSize()}px`
-													: undefined,
-										}}
-									>
-										{header.isPlaceholder
-											? null
-											: flexRender(header.column.columnDef.header, header.getContext())}
-									</TableHead>
-								))}
 							</TableRow>
 						))}
 					</TableHeader>
-					<TableBody>
-						{table.getRowModel().rows?.length ? (
-							table.getRowModel().rows.map((row) => {
-								const rowRequestId: string = row.original.id;
-								const isPendingRow = pendingRowIds?.has(rowRequestId) ?? false;
-								return (
-									<TableRow
-										key={row.id}
-										data-state={
-											rowRequestId === selectedRowId
-												? 'selected'
-												: row.getIsSelected()
-													? 'selected'
-													: undefined
-										}
-										data-pending={isPendingRow ? 'true' : undefined}
-										className="cursor-pointer hover:bg-muted/50 data-[state=selected]:bg-accent data-[pending=true]:pending-row-halo"
-										onClick={() => onSelect(rowRequestId)}
+					<TableBody onKeyDown={moveSelection}>
+						{rows.map((row) => (
+							<TableRow
+								key={row.id}
+								data-state={row.id === selectedRowId ? 'selected' : undefined}
+								data-pending={pendingRowIds?.has(row.id) ? 'true' : undefined}
+								className="cursor-pointer even:bg-card/50 hover:bg-muted data-[pending=true]:bg-warning/10 data-[state=selected]:bg-accent data-[state=selected]:[&>td:first-child]:border-l-primary data-[pending=true]:[&>td:first-child]:border-l-warning"
+								onClick={(event) => {
+									event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
+									onSelect(row.id);
+								}}
+							>
+								{row.getVisibleCells().map((cell) => (
+									<TableCell
+										key={cell.id}
+										className={cn(
+											'h-7 truncate border-b border-border/50 px-2 py-0.5 first:border-l-2 first:border-l-transparent',
+											cell.column.id === 'transferSize' && 'text-right',
+										)}
 									>
-										{row.getVisibleCells().map((cell) => (
-											<TableCell
-												key={cell.id}
-												style={{
-													width:
-														cell.column.getSize() !== 150
-															? `${cell.column.getSize()}px`
-															: undefined,
-												}}
-											>
-												{flexRender(cell.column.columnDef.cell, cell.getContext())}
-											</TableCell>
-										))}
-									</TableRow>
-								);
-							})
-						) : (
-							<TableRow>
-								<TableCell colSpan={columns.length} className="h-24 text-center">
-									{t('table.noResults')}
+										{flexRender(cell.column.columnDef.cell, cell.getContext())}
+									</TableCell>
+								))}
+							</TableRow>
+						))}
+						{rows.length === 0 && (
+							<TableRow className="hover:bg-transparent">
+								<TableCell colSpan={visible.length} className="py-12 text-center">
+									<LucideIcon
+										name="activity"
+										className="mx-auto mb-3 size-6 text-muted-foreground"
+									/>
+									<div className="text-sm font-medium">{t('table.noResults')}</div>
+									<p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">{emptyHint}</p>
 								</TableCell>
 							</TableRow>
 						)}
 					</TableBody>
-				</Table>
+				</table>
 			</div>
-			<div className="flex flex-col sm:flex-row items-center justify-between gap-4 py-2 flex-shrink-0">
-				<div className="flex-1 text-sm text-muted-foreground">
-					{t('table.resultsCount', { count: table.getFilteredRowModel().rows.length })}
-				</div>
-				<div className="flex flex-wrap items-center justify-end gap-4 sm:gap-6">
-					<div className="flex items-center space-x-2">
-						<p className="text-sm font-medium">{t('table.rowsPerPage')}</p>
+			<div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-t bg-card px-2 py-1 text-xs text-muted-foreground tabular-nums">
+				<span>{t('table.resultsCount', { count: data.length })}</span>
+				<div className="ml-auto flex items-center gap-1">
+					<label className="flex items-center gap-2">
+						<span className="hidden @[660px]:inline">{t('table.rowsPerPage')}</span>
 						<select
-							className="h-8 w-16 rounded-md border border-input bg-background px-2"
-							value={table.state.pagination.pageSize}
-							onChange={(e) => {
-								table.setPageSize(Number(e.target.value));
-							}}
+							aria-label={t('table.rowsPerPage')}
+							className="h-6 rounded-sm border bg-background px-1"
+							value={pagination.pageSize}
+							onChange={(e) => table.setPageSize(Number(e.target.value))}
 						>
-							{[5, 10, 20, 30, 40, 50].map((pageSize) => (
-								<option key={pageSize} value={pageSize}>
-									{pageSize}
+							{[5, 10, 20, 30, 40, 50].map((size) => (
+								<option key={size} value={size}>
+									{size}
 								</option>
 							))}
 						</select>
-					</div>
-					<div className="flex items-center space-x-2">
-						<span className="text-sm font-medium">{t('table.page')}</span>
-						<Input
-							className="h-8 w-16 text-center"
-							type="number"
-							min={1}
-							max={table.getPageCount()}
-							value={table.state.pagination.pageIndex + 1}
-							onChange={(e) => {
-								const page = e.target.value ? Number(e.target.value) - 1 : 0;
-								if (page >= 0 && page < table.getPageCount()) {
-									table.setPageIndex(page);
-								}
-							}}
-						/>
-						<span className="text-sm font-medium">
-							{t('table.pageOf', { total: table.getPageCount() })}
-						</span>
-					</div>
-					<div className="flex items-center space-x-2">
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() => table.setPageIndex(0)}
-							disabled={!table.getCanPreviousPage()}
-							className="h-8 w-8 p-0"
-							aria-label={t('table.firstPage')}
-						>
-							<LucideIcon name="chevrons-left" className="h-4 w-4" />
-						</Button>
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() => table.previousPage()}
-							disabled={!table.getCanPreviousPage()}
-							className="h-8 w-8 p-0"
-							aria-label={t('table.previousPage')}
-						>
-							<LucideIcon name="chevron-left" className="h-4 w-4" />
-						</Button>
-
-						{/* Números de página */}
-						<div className="flex items-center space-x-1">
-							{Array.from({ length: Math.min(5, table.getPageCount()) }, (_, i) => {
-								// Lógica para mostrar páginas ao redor da página atual
-								let pageIndex: number;
-								const currentPage = table.state.pagination.pageIndex;
-								const pageCount = table.getPageCount();
-
-								if (pageCount <= 5) {
-									// Se tiver 5 ou menos páginas, mostra todas
-									pageIndex = i;
-								} else if (currentPage <= 2) {
-									// Se estiver nas primeiras páginas
-									pageIndex = i;
-								} else if (currentPage >= pageCount - 3) {
-									// Se estiver nas últimas páginas
-									pageIndex = pageCount - 5 + i;
-								} else {
-									// Se estiver no meio, mostra 2 antes e 2 depois
-									pageIndex = currentPage - 2 + i;
-								}
-
-								const isCurrentPage = pageIndex === currentPage;
-
-								return (
-									<Button
-										key={pageIndex}
-										variant={isCurrentPage ? 'default' : 'outline'}
-										size={isCurrentPage ? 'default' : 'sm'}
-										onClick={() => table.setPageIndex(pageIndex)}
-										className={`${isCurrentPage ? 'h-10 w-10 shadow-md' : 'h-8 w-8'} p-0 ${
-											isCurrentPage
-												? 'bg-primary text-primary-foreground font-bold ring-2 ring-primary ring-offset-2 scale-110 z-10'
-												: ''
-										}`}
-									>
-										{pageIndex + 1}
-									</Button>
-								);
-							})}
-						</div>
-
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() => table.nextPage()}
-							disabled={!table.getCanNextPage()}
-							className="h-8 w-8 p-0"
-							aria-label={t('table.nextPage')}
-						>
-							<LucideIcon name="chevron-right" className="h-4 w-4" />
-						</Button>
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() => table.setPageIndex(table.getPageCount() - 1)}
-							disabled={!table.getCanNextPage()}
-							className="h-8 w-8 p-0"
-							aria-label={t('table.lastPage')}
-						>
-							<LucideIcon name="chevrons-right" className="h-4 w-4" />
-						</Button>
-					</div>
+					</label>
+					{table.getPageCount() > 1 && (
+						<>
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-6"
+								onClick={() => table.setPageIndex(0)}
+								disabled={!table.getCanPreviousPage()}
+								aria-label={t('table.firstPage')}
+							>
+								<LucideIcon name="chevrons-left" />
+							</Button>
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-6"
+								onClick={() => table.previousPage()}
+								disabled={!table.getCanPreviousPage()}
+								aria-label={t('table.previousPage')}
+							>
+								<LucideIcon name="chevron-left" />
+							</Button>
+							<input
+								aria-label={t('table.page')}
+								className="h-6 w-14 rounded-sm border bg-background text-center"
+								type="number"
+								min={1}
+								max={table.getPageCount()}
+								value={pagination.pageIndex + 1}
+								onChange={(e) => {
+									const page = e.target.valueAsNumber;
+									if (Number.isInteger(page) && page > 0 && page <= table.getPageCount())
+										table.setPageIndex(page - 1);
+								}}
+							/>
+							<span>{t('table.pageOf', { total: table.getPageCount() })}</span>
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-6"
+								onClick={() => table.nextPage()}
+								disabled={!table.getCanNextPage()}
+								aria-label={t('table.nextPage')}
+							>
+								<LucideIcon name="chevron-right" />
+							</Button>
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-6"
+								onClick={() => table.setPageIndex(table.getPageCount() - 1)}
+								disabled={!table.getCanNextPage()}
+								aria-label={t('table.lastPage')}
+							>
+								<LucideIcon name="chevrons-right" />
+							</Button>
+						</>
+					)}
 				</div>
 			</div>
 		</div>

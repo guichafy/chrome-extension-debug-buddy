@@ -2,37 +2,91 @@ name: CI
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: app
     steps:
       - uses: actions/checkout@v7
-      - name: Use Node.js 26
-        uses: actions/setup-node@v7
         with:
-          node-version: '^26.13.0' # mínimo exigido pelo semantic-release 26
-          cache: 'npm'
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '^26.13.0'
+          cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: Install dependencies
-        run: npm ci
-      - name: Lint (Biome)
-        run: npm run lint
-      - name: Typecheck (tsc)
-        run: npm run typecheck
-      - name: Typecheck performance harness
-        run: npm run typecheck:performance
-      - name: Build
-        run: npm run build
-      - name: Lint extension shape
-        run: npm run lint:ext
-      - name: Test (Vitest)
-        run: npm test
+      - run: npm ci
+      - name: Biome, tipos, build, MV3 e Vitest
+        run: npm run verify
+      - name: Validar empacotamento sem upload
+        run: npm run package
+
+  e2e:
+    uses: ./.github/workflows/e2e.yml
+
+  semgrep:
+    uses: ./.github/workflows/semgrep.yml
+    secrets:
+      SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      performance: ${{ steps.scope.outputs.performance }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # O checkout de PR contém o merge de teste e os dois pais.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changes=$(git diff --name-only "$BASE" HEAD -- app .github docs/performance.md)
+            if [[ -z "$changes" ]]; then
+              echo "performance=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "performance=true" >> "$GITHUB_OUTPUT"
+
+  performance:
+    needs: scope
+    if: needs.scope.outputs.performance == 'true'
+    uses: ./.github/workflows/performance.yml
+
+  quality-gate:
+    if: always()
+    needs: [build-and-test, e2e, semgrep, scope, performance]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Exigir sucesso de todas as verificações aplicáveis
+        env:
+          BUILD: ${{ needs.build-and-test.result }}
+          E2E: ${{ needs.e2e.result }}
+          SEMGREP: ${{ needs.semgrep.result }}
+          SCOPE: ${{ needs.scope.result }}
+          REQUIRED: ${{ needs.scope.outputs.performance }}
+          PERF: ${{ needs.performance.result }}
+        run: |
+          echo "build=$BUILD e2e=$E2E semgrep=$SEMGREP scope=$SCOPE performance=$PERF (required=$REQUIRED)"
+          [[ "$BUILD" == success && "$E2E" == success && "$SEMGREP" == success && "$SCOPE" == success ]] || exit 1
+          [[ "$REQUIRED:$PERF" == true:success || "$REQUIRED:$PERF" == false:skipped ]] || exit 1

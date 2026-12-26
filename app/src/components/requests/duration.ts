@@ -1,3 +1,4 @@
+import { SLOW_THRESHOLD_MS } from '@/lib/networkMetrics';
 // Helpers de apresentação para a coluna "Tempo" da tabela de requisições.
 // `duration` em milissegundos é fornecido pelo backend via NetworkTimingTracker.
 
@@ -11,9 +12,7 @@ export function formatDuration(durationMs: number | undefined): string {
 
 export function getDurationColorClass(durationMs: number | undefined): string {
 	if (durationMs == null) return 'text-muted-foreground';
-	if (durationMs > 1000) return 'text-amber-600';
-	if (durationMs > 500) return 'text-yellow-600';
-	return 'text-green-600';
+	return durationMs >= SLOW_THRESHOLD_MS ? 'text-warning' : 'text-foreground';
 }
 
 export function formatDurationWithMock(durationMs?: number, mockLatencyMs?: number): string {

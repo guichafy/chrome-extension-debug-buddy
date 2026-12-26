@@ -5,7 +5,7 @@ import { REDACTION_PLACEHOLDER } from '@/lib/session/privacy/defaults';
 import type { HeaderMatcher, Matcher, RuleStage } from '@/types/rules';
 
 export interface HeaderMatcherSource {
-	requestHeaders: Record<string, string>;
+	requestHeaders?: Record<string, string>;
 	responseHeaders: Record<string, string>;
 }
 
@@ -25,8 +25,10 @@ interface Row {
 
 function buildRows(source: HeaderMatcherSource): Row[] {
 	const rows: Row[] = [];
-	for (const [name, value] of Object.entries(source.requestHeaders)) {
-		rows.push({ headerType: 'request', name, value, sensitive: isSensitiveHeader(name) });
+	if (source.requestHeaders !== undefined) {
+		for (const [name, value] of Object.entries(source.requestHeaders)) {
+			rows.push({ headerType: 'request', name, value, sensitive: isSensitiveHeader(name) });
+		}
 	}
 	for (const [name, value] of Object.entries(source.responseHeaders)) {
 		rows.push({ headerType: 'response', name, value, sensitive: isSensitiveHeader(name) });

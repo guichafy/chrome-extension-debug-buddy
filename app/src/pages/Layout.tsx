@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { SelectTabDialog } from '../components/select-tab/SelectTabDialog';
 import { AppSidebar } from '../components/layout/AppSidebar';
+import { NetworkMetricsBar } from '../components/layout/NetworkMetricsBar';
 import { SiteHeader } from '../components/layout/SiteHeader';
 import { ActionErrorBanner } from '../components/layout/ActionErrorBanner';
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
@@ -95,6 +96,7 @@ const Layout: React.FC = () => {
 	// estáveis (useState/useCallback nos hooks); só agregamos.
 	const outletContext = useMemo<AppOutletContext>(
 		() => ({
+			isDebugging,
 			selectedId: selectionState.selectedId,
 			selected: selectionState.selected,
 			select: selectionState.select,
@@ -112,6 +114,7 @@ const Layout: React.FC = () => {
 			rules: rulesState.rules,
 		}),
 		[
+			isDebugging,
 			selectionState.selectedId,
 			selectionState.selected,
 			selectionState.select,
@@ -252,8 +255,11 @@ const Layout: React.FC = () => {
 	});
 
 	return (
-		<SidebarProvider>
-			<AppSidebar variant="inset" />
+		<SidebarProvider
+			className="h-dvh min-h-0"
+			style={{ '--sidebar-width': '11.75rem' } as React.CSSProperties}
+		>
+			<AppSidebar />
 			<SidebarInset className="min-w-0 overflow-hidden">
 				<SelectTabDialog
 					open={selectTabDialogOpen}
@@ -266,12 +272,11 @@ const Layout: React.FC = () => {
 					onSelectTabClick={() => setSelectTabDialogOpen(true)}
 					onStartDebugging={() => startDebugging()}
 					onStopDebugging={() => stopDebugging()}
-					metrics={metrics}
 				/>
 				{bannerMessage && (
 					<ActionErrorBanner message={bannerMessage} onDismiss={dismissActionError} />
 				)}
-				<div className="main-content-container flex-1 min-h-0 min-w-0 overflow-hidden">
+				<div className="main-content-container flex-1 min-h-0 min-w-0 overflow-auto">
 					<Suspense fallback={<RouteFallback />}>
 						<Outlet context={outletContext} />
 					</Suspense>
@@ -287,6 +292,19 @@ const Layout: React.FC = () => {
 					onIgnoreAll={handleIgnoreAll}
 					onViewPending={onViewPending}
 				/>
+				<footer className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t bg-card px-2 py-1 text-xs text-muted-foreground whitespace-nowrap">
+					<span className="inline-flex items-center gap-2 font-medium">
+						<span
+							className={
+								isDebugging
+									? 'size-2 rounded-full bg-success'
+									: 'size-2 rounded-full border border-muted-foreground'
+							}
+						/>
+						{t(isDebugging ? 'metrics.active' : 'metrics.inactive')}
+					</span>
+					<NetworkMetricsBar session={metrics.session} />
+				</footer>
 			</SidebarInset>
 		</SidebarProvider>
 	);

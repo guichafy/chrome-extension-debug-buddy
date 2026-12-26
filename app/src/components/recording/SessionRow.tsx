@@ -64,11 +64,18 @@ export function SessionRow({ session, onDelete }: Props) {
 	};
 
 	return (
-		<div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto] items-center gap-3 border-b px-4 py-2 text-sm">
-			<Badge variant={session.origin === 'recorded' ? 'default' : 'secondary'}>
+		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-xs hover:bg-muted/50 lg:grid lg:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto]">
+			<Badge
+				variant="outline"
+				className="rounded-sm px-1.5 text-[11px] font-medium text-muted-foreground"
+			>
 				{session.origin === 'recorded' ? t('row.recorded') : t('row.imported')}
 			</Badge>
-			<Link to={`/replay/${session.id}`} className="truncate font-mono text-xs hover:underline">
+			<Link
+				to={`/replay/${session.id}`}
+				title={session.metadata.initialUrl}
+				className="order-first w-full truncate font-mono text-xs hover:underline lg:order-none"
+			>
 				{session.metadata.initialUrl}
 			</Link>
 			<span className="font-mono text-xs">{formatDuration(duration, t)}</span>
@@ -76,10 +83,21 @@ export function SessionRow({ session, onDelete }: Props) {
 			<span className="text-muted-foreground text-xs">
 				{new Date(session.startedAt).toLocaleString(i18n.language)}
 			</span>
-			<Button size="sm" variant="ghost" disabled={exporting} onClick={() => setExportOpen(true)}>
+			<Button
+				size="sm"
+				variant="ghost"
+				className="h-7 px-2 text-xs"
+				disabled={exporting}
+				onClick={() => setExportOpen(true)}
+			>
 				{exporting ? t('row.exporting') : t('row.export')}
 			</Button>
-			<Button size="sm" variant="ghost" onClick={() => onDelete(session.id)}>
+			<Button
+				size="sm"
+				variant="ghost"
+				className="h-7 px-2 text-xs"
+				onClick={() => onDelete(session.id)}
+			>
 				{t('row.delete')}
 			</Button>
 			{exportError && (

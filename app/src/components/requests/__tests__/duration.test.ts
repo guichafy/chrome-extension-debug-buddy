@@ -28,19 +28,11 @@ describe('getDurationColorClass', () => {
 		expect(getDurationColorClass(undefined)).toBe('text-muted-foreground');
 	});
 
-	it('retorna verde para tempos rápidos (<= 500ms)', () => {
-		expect(getDurationColorClass(0)).toBe('text-green-600');
-		expect(getDurationColorClass(500)).toBe('text-green-600');
-	});
-
-	it('retorna amarelo para tempos médios (> 500ms e <= 1000ms)', () => {
-		expect(getDurationColorClass(501)).toBe('text-yellow-600');
-		expect(getDurationColorClass(1000)).toBe('text-yellow-600');
-	});
-
-	it('retorna âmbar para tempos lentos (> 1000ms)', () => {
-		expect(getDurationColorClass(1001)).toBe('text-amber-600');
-		expect(getDurationColorClass(5000)).toBe('text-amber-600');
+	it('destaca apenas a partir do mesmo limite do filtro de lentidão', () => {
+		expect(getDurationColorClass(0)).toBe('text-foreground');
+		expect(getDurationColorClass(999)).toBe('text-foreground');
+		expect(getDurationColorClass(1000)).toBe('text-warning');
+		expect(getDurationColorClass(5000)).toBe('text-warning');
 	});
 });
 

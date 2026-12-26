@@ -18,7 +18,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -203,48 +202,13 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 		return currentDraftKey !== initialSnapshot;
 	}, [view, initialSnapshot, currentDraftKey]);
 
-	const restoreBodyPointerEvents = () => {
-		document.body.style.pointerEvents = '';
-	};
-
-	const closeDialog = () => {
-		onOpenChange(false);
-		restoreBodyPointerEvents();
-		requestAnimationFrame(restoreBodyPointerEvents);
-		setTimeout(restoreBodyPointerEvents, 50);
-		setTimeout(restoreBodyPointerEvents, 200);
-		setTimeout(restoreBodyPointerEvents, 500);
-	};
-
 	const handleOpenChange = (newOpen: boolean) => {
-		if (!newOpen) {
-			if (hasUnsavedChanges) {
-				setShowCancelConfirm(true);
-				return;
-			}
-			closeDialog();
+		if (!newOpen && hasUnsavedChanges) {
+			setShowCancelConfirm(true);
 			return;
 		}
 		onOpenChange(newOpen);
 	};
-
-	useEffect(() => {
-		const reset = () => {
-			document.body.style.pointerEvents = '';
-		};
-		if (!open) {
-			reset();
-			const t1 = setTimeout(reset, 50);
-			const t2 = setTimeout(reset, 200);
-			const t3 = setTimeout(reset, 500);
-			return () => {
-				clearTimeout(t1);
-				clearTimeout(t2);
-				clearTimeout(t3);
-			};
-		}
-		return reset;
-	}, [open]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: STEPS é derivado de skipTypeStep
 	useEffect(() => {
@@ -427,7 +391,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 			});
 			if (success) {
 				setInitialSnapshot(snapshot({ name, enabled, stage, matchers, actions }));
-				closeDialog();
+				onOpenChange(false);
 			}
 		} finally {
 			setIsSaving(false);
@@ -662,7 +626,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	);
 
 	const renderActionStep = () => (
-		<div className="rounded-lg bg-muted p-4">
+		<div className="sm:rounded-lg sm:bg-muted sm:p-3">
 			<div className="mb-3 flex items-center gap-2 rounded-md border bg-background px-3 py-2">
 				<span
 					className={cn(
@@ -913,13 +877,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	return (
 		<>
 			<Dialog open={open} onOpenChange={handleOpenChange}>
-				<DialogContent
-					className="flex max-h-[95vh] w-[95vw] max-w-[1400px] flex-col overflow-hidden sm:max-w-[1400px]"
-					onCloseAutoFocus={(e) => {
-						e.preventDefault();
-						restoreBodyPointerEvents();
-					}}
-				>
+				<DialogContent className="flex max-h-[95vh] w-[96vw] max-w-[1160px] flex-col gap-2 overflow-hidden p-3 sm:p-4">
 					<DialogHeader>
 						{showBackToWelcome && (
 							<button
@@ -966,7 +924,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 							)}
 							<nav
 								aria-label={t('steps.navAriaLabel')}
-								className="flex items-center justify-between gap-2 border-y py-3"
+								className="flex items-center justify-between gap-2 border-y py-1.5"
 								data-testid="rule-wizard-steps"
 							>
 								{STEPS.map((s, idx) => {
@@ -987,6 +945,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 													isCurrent && 'bg-primary/10 text-primary',
 												)}
 												data-testid={`rule-wizard-step-${s}`}
+												aria-label={t(`steps.${s}.label`)}
 												aria-current={isCurrent ? 'step' : undefined}
 											>
 												<span
@@ -1016,21 +975,15 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 								})}
 							</nav>
 
-							<ScrollArea className="flex-1 overflow-y-auto pr-2">
+							<div className="min-h-0 flex-1 overflow-auto pr-1">
 								<div className="py-2">{renderStepContent()}</div>
-							</ScrollArea>
+							</div>
 
-							<DialogFooter className="mt-2 flex !flex-row items-center !justify-between gap-2 border-t pt-3">
+							<DialogFooter className="flex !flex-row flex-wrap items-center !justify-between gap-1 border-t pt-2 [&_button]:h-8 [&_button]:gap-1 [&_button]:px-2 [&_button]:text-xs">
 								<Button
 									type="button"
 									variant="ghost"
-									onClick={() => {
-										if (hasUnsavedChanges) {
-											setShowCancelConfirm(true);
-										} else {
-											closeDialog();
-										}
-									}}
+									onClick={() => handleOpenChange(false)}
 									disabled={isSaving}
 								>
 									{t('common:actions.cancel')}
@@ -1082,7 +1035,8 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 					if (!o) setShowCancelConfirm(false);
 				}}
 			>
-				<AlertDialogContent>
+				{/* Ao reabrir durante a saída, o overlay (z-50) pode voltar depois do conteúdo. */}
+				<AlertDialogContent className="z-60">
 					<AlertDialogHeader>
 						<AlertDialogTitle>{t('discard.title')}</AlertDialogTitle>
 						<AlertDialogDescription>{t('discard.description')}</AlertDialogDescription>
@@ -1094,7 +1048,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 						<AlertDialogAction
 							onClick={() => {
 								setShowCancelConfirm(false);
-								closeDialog();
+								onOpenChange(false);
 							}}
 						>
 							{t('discard.confirm')}

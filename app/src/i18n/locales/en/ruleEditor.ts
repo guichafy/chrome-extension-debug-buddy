@@ -166,6 +166,8 @@ const ruleEditor: Translation<typeof source> = {
 		},
 	},
 	chain: {
+		pause: 'Pause',
+		enable: 'Enable',
 		terminal: 'Terminal',
 		paused: 'Paused',
 		invalidForStage: 'This action is not valid in the current stage ({{stage}}).',

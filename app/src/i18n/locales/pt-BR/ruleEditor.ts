@@ -167,6 +167,8 @@ const ruleEditor = {
 		},
 	},
 	chain: {
+		pause: 'Pausar',
+		enable: 'Ativar',
 		terminal: 'Terminal',
 		paused: 'Pausada',
 		invalidForStage: 'Esta action não é válida no stage atual ({{stage}}).',

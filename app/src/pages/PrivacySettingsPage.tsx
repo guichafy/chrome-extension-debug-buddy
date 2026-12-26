@@ -61,14 +61,14 @@ export function PrivacySettingsPage() {
 	};
 
 	return (
-		<div className="flex flex-col gap-6 p-4">
+		<div className="flex max-w-4xl flex-col gap-3 p-3">
 			<header>
-				<h1 className="font-semibold text-xl">{t('title')}</h1>
+				<h1 className="font-semibold text-base">{t('title')}</h1>
 				<p className="text-muted-foreground text-sm">{t('description')}</p>
 			</header>
 
-			<section className="flex flex-col gap-3 rounded border p-4">
-				<div className="flex items-center justify-between">
+			<section className="flex flex-col gap-2 border-t py-2">
+				<div className="flex items-center justify-between gap-3">
 					<Label htmlFor="enabled" className="font-medium">
 						{t('enabled.label')}
 					</Label>
@@ -81,7 +81,7 @@ export function PrivacySettingsPage() {
 				<p className="text-muted-foreground text-xs">{t('enabled.hint')}</p>
 			</section>
 
-			<section className="flex flex-col gap-3 rounded border p-4">
+			<section className="flex flex-col gap-2 border-t py-2">
 				<h2 className="font-medium text-sm">{t('headers.title')}</h2>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor="headerKeys" className="text-xs">
@@ -107,7 +107,7 @@ export function PrivacySettingsPage() {
 				</div>
 			</section>
 
-			<section className="flex flex-col gap-3 rounded border p-4">
+			<section className="flex flex-col gap-2 border-t py-2">
 				<h2 className="font-medium text-sm">{t('bodies.title')}</h2>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor="bodyRegex" className="text-xs">
@@ -122,9 +122,9 @@ export function PrivacySettingsPage() {
 				</div>
 			</section>
 
-			<section className="flex flex-col gap-3 rounded border p-4">
+			<section className="flex flex-col gap-2 border-t py-2">
 				<h2 className="font-medium text-sm">{t('console.title')}</h2>
-				<div className="flex items-center justify-between">
+				<div className="flex items-center justify-between gap-3">
 					<Label htmlFor="consoleEnabled">{t('console.mask')}</Label>
 					<Switch
 						id="consoleEnabled"
@@ -145,9 +145,9 @@ export function PrivacySettingsPage() {
 				</div>
 			</section>
 
-			<section className="flex flex-col gap-3 rounded border p-4">
+			<section className="flex flex-col gap-2 border-t py-2">
 				<h2 className="font-medium text-sm">{t('rrweb.title')}</h2>
-				<div className="flex items-center justify-between">
+				<div className="flex items-center justify-between gap-3">
 					<Label htmlFor="maskAllInputs">{t('rrweb.maskAllInputs')}</Label>
 					<Switch
 						id="maskAllInputs"
@@ -167,7 +167,7 @@ export function PrivacySettingsPage() {
 				</div>
 			</section>
 
-			<section className="flex flex-col gap-3 rounded border p-4">
+			<section className="flex flex-col gap-2 border-t py-2">
 				<h2 className="font-medium text-sm">{t('urlGate.title')}</h2>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor="urlBlacklist" className="text-xs">
@@ -182,9 +182,9 @@ export function PrivacySettingsPage() {
 				</div>
 			</section>
 
-			<section className="flex flex-col gap-3 rounded border p-4">
+			<section className="flex flex-col gap-2 border-t py-2">
 				<h2 className="font-medium text-sm">{t('stackPaths.title')}</h2>
-				<div className="flex items-center justify-between">
+				<div className="flex items-center justify-between gap-3">
 					<Label htmlFor="truncateUserPaths">
 						<Trans
 							t={t}
@@ -201,9 +201,9 @@ export function PrivacySettingsPage() {
 				</div>
 			</section>
 
-			<section className="flex flex-col gap-3 rounded border p-4">
+			<section className="flex flex-col gap-2 border-t py-2">
 				<h2 className="font-medium text-sm">{t('retention.title')}</h2>
-				<div className="flex items-center justify-between">
+				<div className="flex items-center justify-between gap-3">
 					<Label htmlFor="autoPurgeEnabled">{t('retention.autoPurge')}</Label>
 					<Switch
 						id="autoPurgeEnabled"

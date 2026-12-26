@@ -51,8 +51,36 @@ describe('ReplayRequestsTab', () => {
 
 	test('renderiza apenas requests <= cutoff', () => {
 		render(<ReplayRequestsTab events={events} cutoffTimestamp={200} />);
-		expect(screen.getByText(reqA.url)).toBeInTheDocument();
-		expect(screen.queryByText(reqB.url)).not.toBeInTheDocument();
+		expect(screen.getByRole('button', { name: reqA.url })).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: reqB.url })).not.toBeInTheDocument();
+	});
+
+	test('aplica e remove filtros rápidos sem perder o corte do replay', () => {
+		const captured = [
+			...events,
+			{
+				type: 'network',
+				phaseId: 'p1',
+				method: 'POST',
+				url: 'https://api.test/slow',
+				requestId: 'r3',
+				timestamp: 600,
+				status: 503,
+				request: { ...reqB, status: 503, url: 'https://api.test/slow', duration: 1000 },
+			},
+		] satisfies SessionEvent[];
+		const { rerender } = render(<ReplayRequestsTab events={captured} cutoffTimestamp={601} />);
+		fireEvent.click(screen.getByRole('button', { name: '5xx' }));
+		expect(screen.queryByRole('button', { name: reqB.url })).toBeNull();
+		expect(screen.getByRole('button', { name: /api.test\/slow/ })).toBeVisible();
+		fireEvent.click(screen.getByRole('button', { name: '≥ 1 s' }));
+		fireEvent.click(screen.getByRole('button', { name: '5xx' }));
+		expect(screen.queryByRole('button', { name: reqA.url })).toBeNull();
+		rerender(<ReplayRequestsTab events={captured} cutoffTimestamp={200} />);
+		expect(screen.getByText('Nenhuma requisição encontrada')).toBeVisible();
+		fireEvent.click(screen.getByRole('button', { name: '≥ 1 s' }));
+		expect(screen.getByRole('button', { name: reqA.url })).toBeVisible();
+		expect(screen.queryByRole('button', { name: reqB.url })).toBeNull();
 	});
 
 	test('empty state quando nada capturado antes do playhead', () => {
@@ -79,8 +107,8 @@ describe('ReplayRequestsTab', () => {
 
 	test('renderiza todas com cutoff infinito', () => {
 		render(<ReplayRequestsTab events={events} cutoffTimestamp={Number.MAX_SAFE_INTEGER} />);
-		expect(screen.getByText(reqA.url)).toBeInTheDocument();
-		expect(screen.getByText(reqB.url)).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: reqA.url })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: reqB.url })).toBeInTheDocument();
 	});
 
 	// Regressão Bug 3 + Phase 7 (body capture): clique numa linha abre o
@@ -115,7 +143,7 @@ describe('ReplayRequestsTab', () => {
 		render(<ReplayRequestsTab events={evWithBody} cutoffTimestamp={Number.MAX_SAFE_INTEGER} />);
 
 		// A tabela do command-center registra onClick na célula da URL.
-		fireEvent.click(screen.getByText(reqA.url));
+		fireEvent.click(screen.getByRole('button', { name: reqA.url }));
 
 		const dialog = screen.getByRole('dialog');
 		// Default tab é Overview — não tem headers ainda.
@@ -157,7 +185,7 @@ describe('ReplayRequestsTab', () => {
 			},
 		];
 		render(<ReplayRequestsTab events={ev} cutoffTimestamp={Number.MAX_SAFE_INTEGER} />);
-		fireEvent.click(screen.getByText(reqA.url));
+		fireEvent.click(screen.getByRole('button', { name: reqA.url }));
 		const dialog = screen.getByRole('dialog');
 		fireEvent.mouseDown(within(dialog).getByRole('tab', { name: /response/i }), {
 			button: 0,
