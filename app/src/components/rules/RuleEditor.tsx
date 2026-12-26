@@ -194,48 +194,13 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 		return currentDraftKey !== initialSnapshot;
 	}, [view, initialSnapshot, currentDraftKey]);
 
-	const restoreBodyPointerEvents = () => {
-		document.body.style.pointerEvents = '';
-	};
-
-	const closeDialog = () => {
-		onOpenChange(false);
-		restoreBodyPointerEvents();
-		requestAnimationFrame(restoreBodyPointerEvents);
-		setTimeout(restoreBodyPointerEvents, 50);
-		setTimeout(restoreBodyPointerEvents, 200);
-		setTimeout(restoreBodyPointerEvents, 500);
-	};
-
 	const handleOpenChange = (newOpen: boolean) => {
-		if (!newOpen) {
-			if (hasUnsavedChanges) {
-				setShowCancelConfirm(true);
-				return;
-			}
-			closeDialog();
+		if (!newOpen && hasUnsavedChanges) {
+			setShowCancelConfirm(true);
 			return;
 		}
 		onOpenChange(newOpen);
 	};
-
-	useEffect(() => {
-		const reset = () => {
-			document.body.style.pointerEvents = '';
-		};
-		if (!open) {
-			reset();
-			const t1 = setTimeout(reset, 50);
-			const t2 = setTimeout(reset, 200);
-			const t3 = setTimeout(reset, 500);
-			return () => {
-				clearTimeout(t1);
-				clearTimeout(t2);
-				clearTimeout(t3);
-			};
-		}
-		return reset;
-	}, [open]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: STEPS é derivado de skipTypeStep
 	useEffect(() => {
@@ -409,7 +374,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 			});
 			if (success) {
 				setInitialSnapshot(snapshot({ name, enabled, stage, matchers, actions }));
-				closeDialog();
+				onOpenChange(false);
 			}
 		} finally {
 			setIsSaving(false);
@@ -890,13 +855,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	return (
 		<>
 			<Dialog open={open} onOpenChange={handleOpenChange}>
-				<DialogContent
-					className="flex max-h-[95vh] w-[96vw] max-w-[1160px] flex-col gap-2 overflow-hidden p-3 sm:p-4"
-					onCloseAutoFocus={(e) => {
-						e.preventDefault();
-						restoreBodyPointerEvents();
-					}}
-				>
+				<DialogContent className="flex max-h-[95vh] w-[96vw] max-w-[1160px] flex-col gap-2 overflow-hidden p-3 sm:p-4">
 					<DialogHeader>
 						{showBackToWelcome && (
 							<button
@@ -989,13 +948,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 								<Button
 									type="button"
 									variant="ghost"
-									onClick={() => {
-										if (hasUnsavedChanges) {
-											setShowCancelConfirm(true);
-										} else {
-											closeDialog();
-										}
-									}}
+									onClick={() => handleOpenChange(false)}
 									disabled={isSaving}
 								>
 									{t('common:actions.cancel')}
@@ -1047,7 +1000,8 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 					if (!o) setShowCancelConfirm(false);
 				}}
 			>
-				<AlertDialogContent>
+				{/* Ao reabrir durante a saída, o overlay (z-50) pode voltar depois do conteúdo. */}
+				<AlertDialogContent className="z-60">
 					<AlertDialogHeader>
 						<AlertDialogTitle>{t('discard.title')}</AlertDialogTitle>
 						<AlertDialogDescription>{t('discard.description')}</AlertDialogDescription>
@@ -1059,7 +1013,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 						<AlertDialogAction
 							onClick={() => {
 								setShowCancelConfirm(false);
-								closeDialog();
+								onOpenChange(false);
 							}}
 						>
 							{t('discard.confirm')}

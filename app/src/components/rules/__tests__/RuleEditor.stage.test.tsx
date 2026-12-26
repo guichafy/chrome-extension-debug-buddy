@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import type { Rule } from '@/types/rules';
 import RuleEditor from '../RuleEditor';
@@ -47,9 +47,41 @@ describe('RuleEditor — dropdown de stage', () => {
 		expect(trigger).not.toBeDisabled();
 	});
 
+	test('fechar após usar o seletor de stage não libera cliques atrás do próximo editor', () => {
+		vi.useFakeTimers();
+		try {
+			const onOpenChange = vi.fn();
+			const first = render(
+				<RuleEditor open mode="create" onOpenChange={onOpenChange} onSave={vi.fn()} />,
+			);
+			fireEvent.click(screen.getByTestId('preset-blank'));
+			fireEvent.click(screen.getByTestId('rule-wizard-stage-trigger'));
+			fireEvent.click(screen.getByTestId('rule-wizard-stage-option-response'));
+			fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+			expect(onOpenChange).toHaveBeenCalledWith(false);
+			first.unmount();
+			expect(document.body.style.pointerEvents).toBe('');
+
+			const next = render(
+				<RuleEditor open mode="edit" rule={requestRule} onOpenChange={vi.fn()} onSave={vi.fn()} />,
+			);
+			expect(document.body.style.pointerEvents).toBe('none');
+			// O editor anterior agendava resets de pointer-events por até 500 ms.
+			act(() => {
+				vi.advanceTimersByTime(500);
+			});
+			expect(document.body.style.pointerEvents).toBe('none');
+			next.unmount();
+			expect(document.body.style.pointerEvents).toBe('');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	test('clicar no card requestDelay força stage=request automaticamente', async () => {
 		const onSave = vi.fn().mockResolvedValue(true);
-		render(<RuleEditor open mode="create" onOpenChange={vi.fn()} onSave={onSave} />);
+		const onOpenChange = vi.fn();
+		render(<RuleEditor open mode="create" onOpenChange={onOpenChange} onSave={onSave} />);
 		fireEvent.click(screen.getByTestId('preset-blank'));
 		fireEvent.click(screen.getByTestId('rule-wizard-type-card-requestDelay'));
 
@@ -63,6 +95,7 @@ describe('RuleEditor — dropdown de stage', () => {
 		fireEvent.click(screen.getByRole('button', { name: /Próximo/ }));
 		fireEvent.click(screen.getByTestId('rule-wizard-save'));
 
+		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 		expect(onSave).toHaveBeenCalledTimes(1);
 		expect(onSave).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -191,6 +224,7 @@ describe('RuleEditor — Matcher stage-aware', () => {
 describe('RuleEditor — chain integration', () => {
 	test('save preserva chain multi-action', async () => {
 		const onSave = vi.fn().mockResolvedValue(true);
+		const onOpenChange = vi.fn();
 		const chainRule: Rule = {
 			...requestRule,
 			actions: [
@@ -198,10 +232,13 @@ describe('RuleEditor — chain integration', () => {
 				{ type: 'block', enabled: true, errorReason: 'TimedOut' },
 			],
 		};
-		render(<RuleEditor open mode="edit" rule={chainRule} onOpenChange={vi.fn()} onSave={onSave} />);
+		render(
+			<RuleEditor open mode="edit" rule={chainRule} onOpenChange={onOpenChange} onSave={onSave} />,
+		);
 		fireEvent.click(screen.getByTestId('rule-wizard-step-review'));
 		fireEvent.click(screen.getByTestId('rule-wizard-save'));
 
+		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 		expect(onSave).toHaveBeenCalledWith(
 			expect.objectContaining({
 				stage: 'request',
