@@ -45,6 +45,14 @@ describe('RuleTableRow', () => {
 		expect(screen.getByText(/Mock 500/)).toBeInTheDocument();
 	});
 
+	test('regra sem ação é exibida como inválida e pode ser apagada', () => {
+		const { props } = renderRow({ actions: [] });
+		expect(screen.getByTestId('rule-type-badge-r1')).toHaveTextContent('Inválida');
+		expect(screen.getByText(/Sem ação/)).toBeInTheDocument();
+		fireEvent.click(screen.getByRole('button', { name: 'Excluir regra' }));
+		expect(props.onRemove).toHaveBeenCalledWith('r1');
+	});
+
 	test('renderiza coluna Ordem com o número fornecido', () => {
 		renderRow({}, 7);
 		expect(screen.getByText('7')).toBeInTheDocument();

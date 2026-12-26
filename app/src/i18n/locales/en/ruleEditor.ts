@@ -35,6 +35,7 @@ const ruleEditor: Translation<typeof source> = {
 		urlMatcherMissing: 'The rule needs an enabled URL matcher',
 		urlPatternEmpty: 'Fill in the URL pattern before saving',
 		methodEmpty: 'Select at least one HTTP method or disable the method matcher',
+		actionMissing: 'Add at least one action to the rule',
 	},
 	typeStep: {
 		nameLabel: 'Rule Name',

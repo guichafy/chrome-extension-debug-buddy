@@ -43,7 +43,19 @@ export function getStageVisuals(stage: RuleStage): StageVisuals {
 	};
 }
 
-export function getActionVisuals(action: Action): ActionVisuals {
+// Regra sem ação ou com tipo desconhecido (import antigo, storage alterado) não
+// executa nada. É mostrada como inválida em vez de lançar: a lista precisa
+// continuar de pé para a pessoa corrigir ou apagar a regra.
+const invalidActionVisuals = (): ActionVisuals => ({
+	iconName: 'alert-triangle',
+	label: i18n.t('rules:invalidAction.label'),
+	bgClass: 'bg-destructive/10',
+	textClass: 'text-destructive',
+	borderClass: 'border-destructive/40',
+});
+
+export function getActionVisuals(action: Action | undefined): ActionVisuals {
+	if (!action) return invalidActionVisuals();
 	switch (action.type) {
 		case 'mock':
 			return {
@@ -102,13 +114,14 @@ export function getActionVisuals(action: Action): ActionVisuals {
 				borderClass: 'border-destructive/30',
 			};
 		default: {
-			const exhaustive: never = action;
-			throw new Error(`Tipo de ação não suportado: ${(exhaustive as { type: string }).type}`);
+			action satisfies never;
+			return invalidActionVisuals();
 		}
 	}
 }
 
-export function getActionSummary(action: Action): string {
+export function getActionSummary(action: Action | undefined): string {
+	if (!action) return i18n.t('rules:invalidAction.missing');
 	switch (action.type) {
 		case 'mock': {
 			const phrase = action.statusPhrase ? ` ${action.statusPhrase}` : '';
@@ -142,8 +155,10 @@ export function getActionSummary(action: Action): string {
 		case 'block':
 			return i18n.t('rules:summary.block', { reason: action.errorReason });
 		default: {
-			const exhaustive: never = action;
-			throw new Error(`Tipo de ação não suportado: ${(exhaustive as { type: string }).type}`);
+			const unknown: never = action;
+			return i18n.t('rules:invalidAction.unknownType', {
+				type: String((unknown as { type: unknown }).type),
+			});
 		}
 	}
 }

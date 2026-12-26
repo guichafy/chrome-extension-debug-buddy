@@ -15,6 +15,11 @@ const rules: Translation<typeof source> = {
 		responseModify: 'Modify res',
 		block: 'Block',
 	},
+	invalidAction: {
+		label: 'Invalid',
+		missing: 'No action — this rule does nothing',
+		unknownType: 'Unknown action type: {{type}}',
+	},
 	summary: {
 		mock: 'Mock {{status}}{{phrase}}',
 		delay: 'Delay {{ms}}ms',

@@ -14,6 +14,11 @@ const rules = {
 		responseModify: 'Modify res',
 		block: 'Block',
 	},
+	invalidAction: {
+		label: 'Inválida',
+		missing: 'Sem ação — esta regra não faz nada',
+		unknownType: 'Tipo de ação desconhecido: {{type}}',
+	},
 	summary: {
 		mock: 'Mock {{status}}{{phrase}}',
 		delay: 'Atrasar {{ms}}ms',

@@ -18,9 +18,12 @@ describe('getActionVisuals', () => {
 		expect(getActionVisuals(action).iconName).toBe(iconName);
 	});
 
-	test('lança para tipo de ação não suportado', () => {
-		const bogus = { type: 'unknown', enabled: true } as unknown as Action;
-		expect(() => getActionVisuals(bogus)).toThrow(/não suportado/);
+	test('ação ausente ou de tipo desconhecido aparece como inválida', () => {
+		const bogus = { type: 'tipo-novo', enabled: true } as unknown as Action;
+		expect(getActionVisuals(undefined).label).toBe('Inválida');
+		expect(getActionVisuals(bogus).label).toBe('Inválida');
+		expect(getActionSummary(undefined)).toContain('Sem ação');
+		expect(getActionSummary(bogus)).toContain('tipo-novo');
 	});
 });
 

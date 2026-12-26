@@ -177,9 +177,10 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	const [isSaving, setIsSaving] = useState(false);
 	const initSessionRef = useRef(false);
 
-	// `action` (singular) representa a primeira action habilitada e válida ou,
-	// em fallback, a primeira posição. Usado por type cards, summary e diff.
-	const action: Action = actions[0] ?? DEFAULT_ACTION;
+	// `action` (singular) é a primeira posição da chain, usada por type cards,
+	// summary e diff. Ausente quando todas foram removidas: a validação exige
+	// ao menos uma antes de salvar.
+	const action: Action | undefined = actions[0];
 	const setAction = (next: Action) => {
 		setActions((prev) => {
 			if (prev.length === 0) return [next];
@@ -394,8 +395,15 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 				});
 			}
 		}
+		if (actions.length === 0) {
+			errors.push({
+				id: 'action-missing',
+				message: t('validation.actionMissing'),
+				step: 'action',
+			});
+		}
 		return errors;
-	}, [name, matchers, skipTypeStep, t]);
+	}, [name, matchers, actions, skipTypeStep, t]);
 
 	const hasErrors = validationErrors.length > 0;
 
@@ -461,7 +469,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	// válido nele — ex.: requestDelay só roda em Request stage.
 	const handleSelectType = (target: LegacyEditableType) => {
 		if (mode === 'edit') return;
-		if (action.type === target) return;
+		if (action?.type === target) return;
 		const newAction = createDefaultActionForType(target);
 		const keepsStage = stageChosen && isActionValidForStage(newAction.type, stage);
 		const newStage = keepsStage ? stage : DEFAULT_STAGE_BY_TYPE[target];
@@ -542,7 +550,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 					<div className="grid gap-3 sm:grid-cols-2">
 						{ACTION_TYPE_ORDER.map((type) => {
 							const v = getActionVisuals(createDefaultActionForType(type));
-							const isSelected = action.type === type;
+							const isSelected = action?.type === type;
 							const disabled = isLocked && !isSelected;
 							return (
 								<button

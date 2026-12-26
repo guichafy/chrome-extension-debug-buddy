@@ -249,3 +249,20 @@ describe('RuleEditor — chain integration', () => {
 		expect(screen.getByTestId('action-chain-terminal-badge-0')).toBeInTheDocument();
 	});
 });
+
+describe('RuleEditor — regra sem ação', () => {
+	test('remover a última ação bloqueia o salvamento e leva ao passo Ação', () => {
+		const onSave = vi.fn().mockResolvedValue(true);
+		render(
+			<RuleEditor open mode="edit" rule={requestRule} onOpenChange={vi.fn()} onSave={onSave} />,
+		);
+		fireEvent.click(screen.getByTestId('rule-wizard-step-action'));
+		fireEvent.click(screen.getByTestId('action-chain-remove-0'));
+		fireEvent.click(screen.getByTestId('rule-wizard-step-review'));
+
+		expect(screen.queryByTestId('rule-wizard-ready')).not.toBeInTheDocument();
+		fireEvent.click(screen.getByTestId('rule-wizard-error-action-missing'));
+		expect(screen.getByTestId('action-chain-empty')).toBeInTheDocument();
+		expect(onSave).not.toHaveBeenCalled();
+	});
+});

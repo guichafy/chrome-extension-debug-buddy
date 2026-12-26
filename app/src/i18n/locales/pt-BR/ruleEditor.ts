@@ -33,6 +33,7 @@ const ruleEditor = {
 		urlMatcherMissing: 'A regra precisa de um matcher de URL habilitado',
 		urlPatternEmpty: 'Preencha o padrão da URL antes de salvar',
 		methodEmpty: 'Selecione ao menos um método HTTP ou desative o matcher de método',
+		actionMissing: 'Adicione ao menos uma ação à regra',
 	},
 	typeStep: {
 		nameLabel: 'Nome da Regra',
