@@ -102,10 +102,6 @@ function validateRule(value: unknown): { ok: true; rule: Rule } | { ok: false; e
 // 1. Cada action precisa ser válida no stage da regra (REQUEST/RESPONSE_STAGE_ACTIONS).
 // 2. No máximo UMA action terminal (mock/block/breakpoint) por chain.
 // 3. Se há terminal, ela tem que ser a última.
-// 4. stage='response' com 2+ actions é rejeitado — Response stage ainda roda
-//    no engine legado (`findMatchingRuleAction`, single-action), então
-//    chains response não executam. Limite cai quando o pipeline `executeChain`
-//    cobrir o Response stage (epic dual-stage, fase pós-Phase 9).
 function validateChainInvariants(
 	actions: Action[],
 	stage: RuleStage,
@@ -139,19 +135,6 @@ function validateChainInvariants(
 			ok: false,
 			error: i18n.t('rules:importValidation.terminalNotLast'),
 		};
-	}
-
-	if (stage === 'response') {
-		// Consistente com o cap da UI (ActionChainEditor): contamos só as
-		// habilitadas. Uma action `enabled: false` é tratada como pausada e
-		// não cria pressão sobre o engine legado single-action do Response stage.
-		const enabledCount = actions.filter((a) => a.enabled).length;
-		if (enabledCount > 1) {
-			return {
-				ok: false,
-				error: i18n.t('rules:importValidation.responseChainUnsupported'),
-			};
-		}
 	}
 
 	return { ok: true };

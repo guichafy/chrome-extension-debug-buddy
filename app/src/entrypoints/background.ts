@@ -1,4 +1,10 @@
-import type { Message, MessageAction, MessageResponse } from '@/types/messages';
+import type {
+	InterceptionErrorCode,
+	Message,
+	MessageAction,
+	MessageResponse,
+	SetTargetTabErrorCode,
+} from '@/types/messages';
 import type { Protocol } from 'devtools-protocol/types/protocol';
 import { ensureContentScriptsInjected } from '@/lib/contentScriptInjection';
 import { indexedDBService } from '@/lib/indexedDB';
@@ -7,21 +13,24 @@ import { recorder } from '@/lib/session/recorder';
 import { RecommendationEngine } from '@/lib/session/recommendations/engine';
 import { REGISTRY as RECOMMENDATION_REGISTRY } from '@/lib/session/recommendations/registry';
 import type { NetworkRuleEvent } from '@/lib/session/recommendations/types';
-import { arrayBufferToBase64, base64ToArrayBuffer } from '@/lib/session/binaryTransport';
-import { serializeSession } from '@/lib/session/exporter';
+import { base64ToArrayBuffer } from '@/lib/session/binaryTransport';
 import { parseDbsession } from '@/lib/session/importer';
 import { getRecordingDisabled, setRecordingDisabled } from '@/lib/session/recordingPreference';
 import { applyBodyPolicy } from '@/lib/session/sessionNetworkAdapter';
+import { describeException, toArgPreview } from '@/lib/session/consoleArgs';
 import { sessionStore } from '@/lib/session/storage';
 import { purgeOldSessions } from '@/lib/session/privacy/autoPurge';
 import { redactBody } from '@/lib/session/privacy/bodyRedactor';
-import { getPrivacyConfig, setPrivacyConfig } from '@/lib/session/privacy/config';
+import {
+	getPrivacyConfig,
+	sameCaptureRedaction,
+	setPrivacyConfig,
+} from '@/lib/session/privacy/config';
 import { redactConsoleArgs } from '@/lib/session/privacy/consoleRedactor';
 import { redactHeaders } from '@/lib/session/privacy/headerRedactor';
 import { truncatePath } from '@/lib/session/privacy/pathTruncator';
 import { shouldIgnoreUrl } from '@/lib/session/privacy/urlGate';
 import type {
-	ConsoleArgPreview,
 	ConsoleLevel,
 	ConsoleStackFrame,
 	EnvironmentFingerprint,
@@ -35,18 +44,18 @@ import type {
 import type {
 	AppliedType,
 	InterceptedResponse,
-	MockAction,
 	RequestModificationSnapshot,
 	ResponseModifications,
-	ResponseModificationSnapshot,
 	Rule,
-	TransformAction,
 } from '@/types';
-import { diffRequestSnapshots } from '@/domain/modificationDiff';
-import type { MatchedRuleAction } from '@/domain/ruleMatching';
+import { diffRequestSnapshots, diffResponseSnapshots } from '@/domain/modificationDiff';
 import { EMPTY_SESSION_MARKER, type SessionMarker } from '@/types/sessionMarker';
 import {
-	encodeBodyToBase64,
+	base64ToBytes,
+	type BodyEncoding,
+	type DecodedBody,
+	decodeBodyBytes,
+	encodeBody,
 	getCaptureBodyUnavailableReason,
 	getHeaderValue,
 	getHttpStatusPhrase,
@@ -54,19 +63,29 @@ import {
 	headersArrayToRecord,
 	headersRecordToArray,
 	requestHeadersToRecord,
-	validateMockBody,
+	toCdpResponsePhrase,
 } from '@/domain/http';
 import { wait } from '@/domain/mockLatency';
-import { findMatchingRuleAction, findMatchingRulesChain } from '@/domain/ruleMatching';
+import { findMatchingRulesChain, rulesNeedBody } from '@/domain/ruleMatching';
 import { findOrphanedRuleIds } from '@/domain/ruleLifecycle';
-import { processStageChain } from '@/domain/intercepted';
-import { applyTransformToBody } from '@/domain/transformExecutor';
+import { type PlannedAction, processStageChain } from '@/domain/intercepted';
 import {
-	executeChain,
+	type AdvancedTransformResult,
+	ChainActionError,
+	type ChainResult,
 	type ExecutionContext,
+	executeChain,
 	type PendingInterception,
+	type QueuedInterception,
 	type RequestSnapshot,
+	type ResponseSnapshot,
 } from '@/lib/interceptionPipeline';
+import {
+	buildPendingReleaseCommand,
+	buildRequestContinueParams,
+	buildResponseReleaseCommand,
+	pausedRequestOf,
+} from '@/lib/cdpRelease';
 import { COMPILED_CATALOG } from '@/lib/insights/catalog';
 import { extractBackgroundSignals } from '@/lib/insights/bgSignals';
 import { mergeHits } from '@/lib/insights/mergeHits';
@@ -135,18 +154,22 @@ let pendingResponses: Record<string, InterceptedResponse> = {}; // Store interce
 // ambos os stages (Request e Response) — populada pelos appliers
 // applyRequestBreakpoint/applyResponseBreakpoint via createPipelineContext.
 // Phase 5 substituirá `pendingResponses` por esta fila no consumo da UI.
-const pendingInterceptions: Map<string, PendingInterception> = new Map();
-// Phase 7: snapshots de mudanças que o chain do Request stage aplicou e que
-// PRECISAM ser carregadas até o Response stage (chain modify-only sem
-// terminal). Limpa após o Response stage persistir. Para terminais
-// (mock/block) o snapshot é gravado direto no builder e a entry NÃO entra
-// neste map.
-const pendingRequestModified: Map<string, RequestModificationSnapshot> = new Map();
-// Cap defensivo: se uma request modificada no Request stage nunca chegar ao
+const pendingInterceptions: Map<string, QueuedInterception> = new Map();
+// O que a chain do Request stage fez com uma request que seguiu para a rede.
+// O Response stage da mesma `requestId` consome a entry ao persistir. Terminais
+// (mock/block) gravam direto no registro e NÃO entram neste map.
+interface RequestStageEffects {
+	appliedTypes: AppliedType[];
+	requestModified?: RequestModificationSnapshot;
+	delayMs?: number;
+	editedAtRuntime?: true;
+}
+const requestStageEffects: Map<string, RequestStageEffects> = new Map();
+// Cap defensivo: se uma request alterada no Request stage nunca chegar ao
 // Response stage (redirect, abort, falha), a entry é podada por
 // Network.loadingFailed; ainda assim limitamos o tamanho para evitar
 // crescimento sem limite em sessões longas.
-const MAX_PENDING_REQUEST_MODIFIED = 2000;
+const MAX_REQUEST_STAGE_EFFECTS = 2000;
 let allRequests: Record<string, InterceptedResponse> = {}; // Store all requests
 // Variáveis globais para rastrear abas
 let interceptorTabId: number | null = null;
@@ -202,24 +225,6 @@ function mapConsoleApiType(type: Protocol.Runtime.ConsoleAPICalledEvent['type'])
 		timeEnd: 'timeEnd',
 	};
 	return map[type] ?? 'log';
-}
-
-function toArgPreview(obj: Protocol.Runtime.RemoteObject): ConsoleArgPreview {
-	const out: ConsoleArgPreview = {
-		type: (obj.type ?? 'string') as ConsoleArgPreview['type'],
-		description: obj.description ?? String(obj.value ?? ''),
-	};
-	if (obj.preview) {
-		out.preview = {
-			properties: obj.preview.properties.map((p) => ({
-				name: p.name,
-				type: p.type,
-				value: p.value,
-			})),
-			overflow: obj.preview.overflow ?? false,
-		};
-	}
-	return out;
 }
 
 function toStackFrames(
@@ -287,20 +292,27 @@ async function handleConsoleAPI(
 	}
 }
 
+function redactExceptionMessage(message: string, cfg: RedactionConfig | null): string {
+	if (!cfg?.enabled) return message;
+	const [redacted] = redactConsoleArgs(
+		[{ type: 'string', description: redactBody(message, cfg) }],
+		cfg,
+	);
+	return redacted.description;
+}
+
 async function handleExceptionThrown(
 	session: Session,
 	params: Protocol.Runtime.ExceptionThrownEvent,
 ): Promise<void> {
 	const det = params.exceptionDetails;
-	const rawMessage = det.exception?.description ?? det.text ?? 'Exception';
+	const rawMessage = describeException(det);
 	// Phase 6: aplica bodyRedactor na mensagem da exception. Mensagens de erro
 	// frequentemente carregam payload sensível ("Error: invalid token eyJ...",
 	// "SQLException: SELECT ... password='abc'"). Sem isso, a redaction de
 	// network/console deixaria um vazamento via stack-trace error events.
-	const message =
-		livePrivacyConfig && livePrivacyConfig.enabled
-			? redactBody(rawMessage, livePrivacyConfig)
-			: rawMessage;
+	// `throw` de um objeto traz `chave: valor` como no console, daí o segundo passo.
+	const message = redactExceptionMessage(rawMessage, livePrivacyConfig);
 	const event: SessionEvent = {
 		type: 'error',
 		timestamp: params.timestamp,
@@ -375,6 +387,7 @@ interface ResponseSnapshotInput {
 	requestHeaders: Record<string, string>;
 	postData: string | undefined;
 	body: string | undefined;
+	bodyEncoding?: BodyEncoding;
 	bodyUnavailableReason: string | undefined;
 	timestamp: number;
 }
@@ -406,6 +419,7 @@ export function buildResponseSnapshot(input: ResponseSnapshotInput): Intercepted
 	};
 	if (input.body !== undefined) {
 		out.body = input.body;
+		if (input.bodyEncoding !== undefined) out.bodyEncoding = input.bodyEncoding;
 		out.response = { ...responseInfo, body: input.body };
 	}
 	if (input.bodyUnavailableReason) {
@@ -436,6 +450,22 @@ function applyPrivacyToInterceptedResponse(resp: InterceptedResponse): void {
 	}
 	if (typeof resp.request?.postData === 'string') {
 		resp.request.postData = redactBody(resp.request.postData, cfg);
+	}
+	if (resp.requestModified) {
+		const { headers, postData } = resp.requestModified;
+		resp.requestModified = {
+			...resp.requestModified,
+			...(headers ? { headers: redactHeaders(headers, cfg) } : {}),
+			...(postData !== undefined ? { postData: redactBody(postData, cfg) } : {}),
+		};
+	}
+	if (resp.responseModified) {
+		const { headers, body } = resp.responseModified;
+		resp.responseModified = {
+			...resp.responseModified,
+			...(headers ? { headers: redactHeaders(headers, cfg) } : {}),
+			...(body !== undefined ? { body: redactBody(body, cfg) } : {}),
+		};
 	}
 }
 
@@ -997,10 +1027,10 @@ async function resolveOrphanedPendings(prevRules: Rule[], nextRules: Rule[]): Pr
 
 	for (const requestId of toRelease) {
 		try {
-			await sendDebuggerCommand('Fetch.continueRequest', { requestId });
+			await releasePending(requestId);
 		} catch (err) {
 			console.warn(
-				`[storage.onChanged] Fetch.continueRequest falhou para ${requestId} (rule removida/desabilitada): ${getErrorMessage(err)}`,
+				`[storage.onChanged] liberação falhou para ${requestId} (rule removida/desabilitada): ${getErrorMessage(err)}`,
 			);
 		}
 		pendingInterceptions.delete(requestId);
@@ -1174,13 +1204,81 @@ function clearPendingRequestsOnNavigation(): void {
 		...Object.keys(pendingResponses),
 		...pendingInterceptions.keys(),
 	]);
-	pendingResponses = {};
-	pendingInterceptions.clear();
-	pendingRequestModified.clear();
-	for (const requestId of pendingIds) {
-		void patchRequest(requestId, { isWaiting: false }).catch((err) => {
-			console.warn(`[interception] falha ao limpar pending ${requestId} após navegação:`, err);
+	requestStageEffects.clear();
+	for (const requestId of pendingIds) dropDeadPending(requestId);
+}
+
+// Tira da fila uma pendência que o Chrome já descartou (página cancelou a
+// request, navegou ou fechou o frame) e registra que ela nunca foi liberada.
+function dropDeadPending(requestId: string): void {
+	closePendingWithError(requestId, ENDED_BY_PAGE);
+}
+
+// Encerra uma pendência que não terá resposta. No Request stage este é o fim da
+// request: como não haverá Response stage, o evento da sessão sai daqui.
+function closePendingWithError(requestId: string, captureError: string): void {
+	const stage = pendingInterceptions.get(requestId)?.stage;
+	pendingInterceptions.delete(requestId);
+	delete pendingResponses[requestId];
+	requestStageEffects.delete(requestId);
+	void patchRequest(requestId, { isWaiting: false, captureError }).catch((err) => {
+		console.warn(`[interception] falha ao limpar pending ${requestId}:`, err);
+	});
+	const record = allRequests[requestId];
+	if (stage === 'request' && record && attachedTabId !== null) {
+		emitNetworkEventForSession(attachedTabId, requestId, record).catch((err) => {
+			console.warn(`[session] evento de ${requestId} encerrada na pausa falhou:`, err);
 		});
+	}
+}
+
+// Fim da análise com a request ainda pausada: ela segue viagem, mas a resposta
+// de quem parou antes do envio não será mais vista.
+function pendingUpdatesOnStop(requestId: string): Partial<InterceptedResponse> {
+	return {
+		isWaiting: false,
+		...(pendingInterceptions.get(requestId)?.stage === 'request'
+			? { bodyUnavailableReason: 'Análise encerrada antes da chegada da resposta.' }
+			: {}),
+	};
+}
+
+const ENDED_BY_PAGE = 'encerrada pela página antes de ser liberada';
+
+function isInterceptionGoneError(error: unknown): boolean {
+	return getErrorMessage(error).includes('Invalid InterceptionId');
+}
+
+const INTERCEPTION_GONE = {
+	success: false,
+	errorCode: 'interception_gone' satisfies InterceptionErrorCode,
+	error: 'A request não está mais pausada: a página a encerrou ou ela já foi liberada.',
+} as const;
+
+// Pendências com um comando de liberação em voo. Sem isso, uma segunda ação sobre
+// a mesma request receberia "Invalid InterceptionId" por causa da primeira e a
+// registraria como encerrada pela página.
+const releasingPending = new Set<string>();
+
+// Envia o comando que libera uma pendência. Se o Chrome não a conhece mais,
+// nenhuma nova tentativa funcionaria: ela sai da fila e a UI recebe o motivo.
+async function runPendingCommand(
+	requestId: string,
+	command: () => Promise<unknown>,
+): Promise<typeof INTERCEPTION_GONE | null> {
+	if (releasingPending.has(requestId)) {
+		throw new Error('Esta request já está sendo liberada');
+	}
+	releasingPending.add(requestId);
+	try {
+		await command();
+		return null;
+	} catch (error) {
+		if (!isInterceptionGoneError(error)) throw error;
+		dropDeadPending(requestId);
+		return INTERCEPTION_GONE;
+	} finally {
+		releasingPending.delete(requestId);
 	}
 }
 
@@ -1306,7 +1404,7 @@ const handleGetPendingResponses: ActionHandler = (_message, _sender, sendRespons
 const handleGetPendingInterceptions: ActionHandler = (_message, _sender, sendResponse) => {
 	const entries: Record<string, PendingInterception> = {};
 	for (const [requestId, entry] of pendingInterceptions) {
-		entries[requestId] = entry;
+		entries[requestId] = toPendingView(entry);
 	}
 	sendResponse({ pendingInterceptions: entries });
 	return false;
@@ -1343,6 +1441,17 @@ const handleSelectTargetTab: ActionHandler = (_message, _sender, sendResponse) =
 };
 
 const handleSetTargetTab: ActionHandler = (message, _sender, sendResponse) => {
+	// A interceptação continua presa à aba anexada: trocar só o alvo mostraria
+	// uma aba na UI enquanto o tráfego e a gravação vêm de outra.
+	if (message.tabId && attachedTabId !== null && message.tabId !== attachedTabId) {
+		sendResponse({
+			success: false,
+			errorCode: 'analysis_active' satisfies SetTargetTabErrorCode,
+			error: 'A análise está ativa em outra aba. Pare a análise para trocar de aba.',
+		});
+		return false;
+	}
+
 	// Armazenar informações da aba selecionada
 	if (message.tabId) {
 		targetTabId = message.tabId;
@@ -1533,30 +1642,16 @@ const handleApproveResponseWithEdit: ActionHandler = (message, sender, sendRespo
 //
 // Falhas do CDP propagam — nenhum `try/catch` engole erro silenciosamente.
 
-function buildContinueRequestParams(
-	requestId: string,
-	entry: PendingInterception,
-	edit: Pick<NonNullable<Message['interceptionEdit']>, 'url' | 'method' | 'headers' | 'postData'>,
-): Record<string, unknown> {
-	const params: Record<string, unknown> = { requestId };
-	if (edit.url !== undefined && edit.url !== entry.url) {
-		params.url = edit.url;
+// Libera uma request pausada sem edição do usuário. O que as ações anteriores ao
+// breakpoint modificaram faz parte do estado pausado e é enviado junto.
+async function releasePending(requestId: string): Promise<void> {
+	const entry = pendingInterceptions.get(requestId);
+	if (!entry) {
+		await continueRequest(requestId);
+		return;
 	}
-	if (edit.method !== undefined && edit.method !== entry.method) {
-		params.method = edit.method;
-	}
-	if (edit.postData !== undefined && edit.postData !== entry.request.postData) {
-		params.postData = edit.postData;
-	}
-	if (edit.headers !== undefined) {
-		const sameKeys =
-			Object.keys(edit.headers).length === Object.keys(entry.request.headers).length &&
-			Object.keys(edit.headers).every((k) => edit.headers?.[k] === entry.request.headers[k]);
-		if (!sameKeys) {
-			params.headers = headersRecordToArray(edit.headers);
-		}
-	}
-	return params;
+	const { method, params } = buildPendingReleaseCommand(entry);
+	await sendDebuggerCommand(method, params);
 }
 
 const handleApproveInterception: ActionHandler = (message, sender, sendResponse) => {
@@ -1567,17 +1662,11 @@ const handleApproveInterception: ActionHandler = (message, sender, sendResponse)
 		}
 		const entry = pendingInterceptions.get(requestId);
 		if (!entry) {
-			return { success: false, error: 'Interception not found' };
+			return INTERCEPTION_GONE;
 		}
 
-		if (entry.stage === 'request') {
-			// Sem mods em Request stage = pass-through (continueRequest sem args
-			// extras). Modificações via approveInterceptionWithEdit.
-			await sendDebuggerCommand('Fetch.continueRequest', { requestId });
-		} else {
-			// Response stage sem mods: deixa a resposta original fluir.
-			await sendDebuggerCommand('Fetch.continueRequest', { requestId });
-		}
+		const gone = await runPendingCommand(requestId, () => releasePending(requestId));
+		if (gone) return gone;
 
 		pendingInterceptions.delete(requestId);
 		delete pendingResponses[requestId];
@@ -1594,7 +1683,7 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		}
 		const entry = pendingInterceptions.get(requestId);
 		if (!entry) {
-			return { success: false, error: 'Interception not found' };
+			return INTERCEPTION_GONE;
 		}
 		const edit = msg.interceptionEdit;
 		if (!edit) {
@@ -1602,27 +1691,32 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		}
 
 		if (entry.stage === 'request') {
-			// Em Request stage modificamos via continueRequest com payload. O CDP
-			// aceita campos opcionais — só enviamos os que realmente mudaram.
-			const params = buildContinueRequestParams(requestId, entry, edit);
-			await sendDebuggerCommand('Fetch.continueRequest', params);
-			const updates: Partial<InterceptedResponse> = { isWaiting: false, editedAtRuntime: true };
-			if (edit.url !== undefined && edit.url !== entry.url) updates.url = edit.url;
-			if (edit.method !== undefined) updates.method = edit.method;
-			if (edit.headers !== undefined) {
-				updates.request = {
-					headers: edit.headers,
-					...(edit.postData !== undefined ? { postData: edit.postData } : {}),
-				};
-			} else if (edit.postData !== undefined) {
-				updates.request = {
-					headers: entry.request.headers,
-					postData: edit.postData,
-				};
-			}
+			const paused = pausedRequestOf(entry);
+			const edited: RequestSnapshot = {
+				url: edit.url ?? paused.url,
+				method: edit.method ?? paused.method,
+				headers: edit.headers ?? paused.headers,
+				postData: edit.postData ?? paused.postData,
+			};
+			const params = buildRequestContinueParams(requestId, entry.original.request, edited);
+			const gone = await runPendingCommand(requestId, () =>
+				sendDebuggerCommand('Fetch.continueRequest', params),
+			);
+			if (gone) return gone;
+			// O diff da edição vai com os efeitos da chain: o Response stage o grava já
+			// redigido. `request.*` continua sendo o que a página enviou.
+			const { requestModified: _beforeEdit, ...effects } = requestStageEffects.get(requestId) ?? {
+				appliedTypes: ['breakpoint'],
+			};
+			const requestModified = diffRequestSnapshots(entry.original.request, edited);
+			requestStageEffects.set(requestId, {
+				...effects,
+				...(requestModified ? { requestModified } : {}),
+				editedAtRuntime: true,
+			});
 			pendingInterceptions.delete(requestId);
 			delete pendingResponses[requestId];
-			patchRequest(requestId, updates);
+			patchRequest(requestId, { isWaiting: false, editedAtRuntime: true });
 			return { success: true };
 		}
 
@@ -1639,7 +1733,10 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		if (typeof body !== 'string') {
 			return { success: false, error: 'body obrigatório em edição de Response stage' };
 		}
-		await applyEditedResponse(requestId, { status, headers, body });
+		const gone = await runPendingCommand(requestId, () =>
+			applyEditedResponse(requestId, { status, headers, body }),
+		);
+		if (gone) return gone;
 		pendingInterceptions.delete(requestId);
 		delete pendingResponses[requestId];
 		patchRequest(requestId, {
@@ -1650,6 +1747,8 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 			headers,
 			body,
 			response: { headers, body },
+			// O registro passa a refletir a edição: o diff das regras não vale mais.
+			responseModified: null,
 		});
 		return { success: true };
 	})(message, sender, sendResponse);
@@ -1663,20 +1762,15 @@ const handleCancelInterception: ActionHandler = (message, sender, sendResponse) 
 		}
 		const entry = pendingInterceptions.get(requestId);
 		if (!entry) {
-			return { success: false, error: 'Interception not found' };
+			return INTERCEPTION_GONE;
 		}
 		// failRequest aborta o request com erro de rede. Funciona em ambos os
 		// stages — pré-envio (request stage) ou após resposta (response stage).
-		await sendDebuggerCommand('Fetch.failRequest', {
-			requestId,
-			errorReason: 'Aborted',
-		});
-		pendingInterceptions.delete(requestId);
-		delete pendingResponses[requestId];
-		patchRequest(requestId, {
-			isWaiting: false,
-			captureError: 'cancelado pelo usuário (failRequest: Aborted)',
-		});
+		const gone = await runPendingCommand(requestId, () =>
+			sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Aborted' }),
+		);
+		if (gone) return gone;
+		closePendingWithError(requestId, 'cancelado pelo usuário (failRequest: Aborted)');
 		return { success: true };
 	})(message, sender, sendResponse);
 };
@@ -1738,25 +1832,7 @@ const handleStopRecording: ActionHandler = (message, sender, sendResponse) => {
 		// não retorna mais essa session porque endedAt foi setado).
 		const session = await sessionStore.get(msg.sessionId as string);
 		await recorder.stopSession(msg.sessionId as string);
-		if (session?.tabId !== undefined) {
-			// Desativa Runtime e Log antes do probeIdle.
-			try {
-				await chrome.debugger.sendCommand({ tabId: session.tabId }, 'Runtime.disable');
-				await chrome.debugger.sendCommand({ tabId: session.tabId }, 'Log.disable');
-			} catch {
-				// Debugger pode ter detached entre stopSession e disable; ignorar.
-			}
-			try {
-				await chrome.tabs.sendMessage(session.tabId, { action: '__rrweb_stop' });
-			} catch {
-				// Tab pode ter fechado; ignorar (probe idle cobre o resto).
-			}
-			try {
-				await chrome.tabs.sendMessage(session.tabId, { action: 'probeIdle' });
-			} catch {
-				// Tab pode ter fechado; ignorar.
-			}
-		}
+		if (session) await stopCaptureInTab(session.tabId);
 		return { ok: true };
 	})(message, sender, sendResponse);
 };
@@ -1880,21 +1956,20 @@ const handleGetRecordingStatus: ActionHandler = (message, sender, sendResponse) 
 
 const handleDeleteSession: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async (msg) => {
-		await sessionStore.delete(msg.sessionId as string);
-		return { ok: true };
-	})(message, sender, sendResponse);
-};
-
-const handleExportSession: ActionHandler = (message, sender, sendResponse) => {
-	return runAsyncHandler(async (msg) => {
-		const session = await sessionStore.get(msg.sessionId as string);
-		if (!session) {
-			return { ok: false, error: 'Sessão não encontrada' };
+		const sessionId = requireField(
+			'sessionId',
+			msg.sessionId,
+			(v): v is string => typeof v === 'string' && v.length > 0,
+		);
+		const session = await sessionStore.get(sessionId);
+		await recorder.deleteSession(sessionId);
+		// Excluir durante a gravação também a encerra: a página não deve seguir
+		// capturando para uma sessão que não existe.
+		if (session?.endedAt === null) {
+			await stopCaptureInTab(session.tabId);
+			broadcastRecordingState({ tabId: session.tabId, active: false, sessionId });
 		}
-		const buf = await serializeSession(session);
-		// chrome.runtime.sendMessage descarta ArrayBuffer no transporte (vira {}).
-		// Encodamos como base64 — UI decoda em SessionRow antes do new Blob().
-		return { ok: true, data: arrayBufferToBase64(buf) };
+		return { ok: true };
 	})(message, sender, sendResponse);
 };
 
@@ -1951,6 +2026,36 @@ const handleGetPrivacyConfig: ActionHandler = (message, sender, sendResponse) =>
 	})(message, sender, sendResponse);
 };
 
+// Rede e console leem a config a cada evento; o rrweb recebe a máscara ao iniciar.
+// Reiniciá-lo faz a nova máscara valer já, como a sessão passa a registrar.
+async function applyRedactionChangeToRecording(
+	previous: RedactionConfig | null,
+	current: RedactionConfig,
+): Promise<void> {
+	if (attachedTabId === null) return;
+	const tabId = attachedTabId;
+	const session = await recorder.getActiveByTab(tabId);
+	if (!session) return;
+	if (
+		previous?.rrwebMaskAllInputs !== current.rrwebMaskAllInputs ||
+		previous.rrwebMaskTextSelector !== current.rrwebMaskTextSelector
+	) {
+		try {
+			await chrome.tabs.sendMessage(tabId, { action: '__rrweb_stop' });
+			await chrome.tabs.sendMessage(tabId, {
+				action: '__rrweb_start',
+				sessionId: session.id,
+				recordCanvas: session.metadata.canvasCaptureEnabled,
+				maskTextSelector: current.rrwebMaskTextSelector,
+				maskAllInputs: current.rrwebMaskAllInputs,
+			});
+		} catch (err) {
+			console.warn('[privacy] reinício do rrweb com a nova máscara falhou:', err);
+		}
+	}
+	await recorder.addRedactionChange(session.id, current);
+}
+
 const handleSetPrivacyConfig: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async (msg) => {
 		const config = requireField(
@@ -1959,8 +2064,12 @@ const handleSetPrivacyConfig: ActionHandler = (message, sender, sendResponse) =>
 			(v): v is RedactionConfig => v != null && typeof v === 'object',
 			'config ausente',
 		);
+		const previous = livePrivacyConfig;
 		await setPrivacyConfig(config);
 		await reloadPrivacyConfig();
+		if (livePrivacyConfig && !(previous && sameCaptureRedaction(previous, livePrivacyConfig))) {
+			await applyRedactionChangeToRecording(previous, livePrivacyConfig);
+		}
 		return { ok: true };
 	})(message, sender, sendResponse);
 };
@@ -2098,7 +2207,6 @@ const messageHandlers: Partial<Record<MessageAction, ActionHandler>> = {
 	getLiveSnapshot: handleGetLiveSnapshot,
 	getRecordingStatus: handleGetRecordingStatus,
 	deleteSession: handleDeleteSession,
-	exportSession: handleExportSession,
 	importSession: handleImportSession,
 	rrwebBatch: handleRrwebBatch,
 	getPrivacyConfig: handleGetPrivacyConfig,
@@ -2167,7 +2275,10 @@ function sendDebuggerCommand<T = unknown>(
 	});
 }
 
-async function getDecodedResponseBody(requestId: string): Promise<string> {
+async function getDecodedResponseBody(
+	requestId: string,
+	contentType: string | undefined,
+): Promise<DecodedBody> {
 	const responseBody = await sendDebuggerCommand<{ body: string; base64Encoded: boolean }>(
 		'Fetch.getResponseBody',
 		{ requestId },
@@ -2182,11 +2293,11 @@ async function getDecodedResponseBody(requestId: string): Promise<string> {
 	}
 
 	if (!responseBody.base64Encoded) {
-		return responseBody.body;
+		return { body: responseBody.body, bodyEncoding: 'text' };
 	}
 
 	try {
-		return atob(responseBody.body);
+		return decodeBodyBytes(base64ToBytes(responseBody.body), contentType);
 	} catch (error) {
 		throw new Error(`Erro ao decodificar base64 para ${requestId}: ${getErrorMessage(error)}`);
 	}
@@ -2195,9 +2306,8 @@ async function getDecodedResponseBody(requestId: string): Promise<string> {
 // Edição one-shot: aplica status/headers/body editados pelo usuário via
 // EditResponseSheet. Ao contrário de `applyResponseModifications`, NÃO faz
 // fallback para `continueRequest` em caso de erro — a regra "no fallbacks" do
-// projeto exige que a falha seja propagada para a UI (toast). O body é sempre
-// re-encodado em base64 antes do envio (CDP aceita texto plano via base64Encoded
-// também, mas usamos base64 unificado para evitar perder caracteres não-ASCII).
+// projeto exige que a falha seja propagada para a UI (toast). O corpo só é
+// reenviado quando foi de fato alterado (ver `buildResponseFulfillParams`).
 async function applyEditedResponse(
 	requestId: string,
 	edited: { status: number; headers: Record<string, string>; body: string },
@@ -2205,22 +2315,24 @@ async function applyEditedResponse(
 	if (!attachedTabId) {
 		throw new Error('Nenhuma sessão de depuração ativa');
 	}
-	const pendingResponse = pendingResponses[requestId];
-	if (!pendingResponse) {
+	// `pendingInterceptions` guarda a resposta como o Chrome a recebeu;
+	// `pendingResponses` já passou pela redação e não serve de comparação.
+	const entry = pendingInterceptions.get(requestId);
+	if (!entry?.response || !entry.original.response) {
 		throw new Error('Response not found');
 	}
 
-	const statusPhrase = getHttpStatusPhrase(edited.status);
-	const headersArray = headersRecordToArray(edited.headers);
-	const encodedBody = encodeBodyToBase64(edited.body);
-
-	await sendDebuggerCommand('Fetch.fulfillRequest', {
-		requestId,
-		responseCode: edited.status,
-		responsePhrase: statusPhrase,
-		responseHeaders: headersArray,
-		body: encodedBody,
+	const { method, params } = buildResponseReleaseCommand(requestId, entry.original.response, {
+		...entry.response,
+		status: edited.status,
+		statusPhrase:
+			edited.status === entry.response.status
+				? entry.response.statusPhrase
+				: getHttpStatusPhrase(edited.status),
+		headers: edited.headers,
+		body: edited.body,
 	});
+	await sendDebuggerCommand(method, params);
 }
 
 // Apply modifications to a response
@@ -2257,7 +2369,7 @@ async function applyResponseModifications(
 				// Se o body foi modificado, use o novo body
 				if (modifications.body !== undefined && modifications.body !== pendingResponse.body) {
 					try {
-						modifiedBody = encodeBodyToBase64(modifications.body);
+						modifiedBody = encodeBody(modifications.body, pendingResponse.bodyEncoding ?? 'text');
 					} catch (e) {
 						console.error('Error encoding body to base64:', e);
 						throw new Error(`Erro ao codificar corpo modificado para ${requestId}`);
@@ -2301,7 +2413,7 @@ async function applyResponseModifications(
 				} = {
 					requestId,
 					responseCode: statusCode,
-					responsePhrase: statusPhrase,
+					responsePhrase: toCdpResponsePhrase(statusPhrase),
 					responseHeaders: headersArray,
 				};
 
@@ -2522,7 +2634,7 @@ async function startDebugging(specificTabId: number | null = null): Promise<bool
 		// com breakpoint pendente, reabriu — a UI continuaria mostrando aquela
 		// pending mesmo que o CDP já tenha liberado a request no detach).
 		pendingInterceptions.clear();
-		pendingRequestModified.clear();
+		requestStageEffects.clear();
 		timingTracker.reset();
 		recommendationEngine.reset();
 		// Live Insights: nova sessão = snapshot zerado. Detections/recomendações
@@ -2614,6 +2726,25 @@ function isDebuggerDetachedError(error: unknown): boolean {
 	);
 }
 
+// Desliga as fontes de eventos de uma gravação: console/exceções via CDP, rrweb e
+// probe na página. Cada passo é independente — a aba pode ter fechado e o debugger
+// pode ter sido desanexado por outro caminho.
+async function stopCaptureInTab(tabId: number): Promise<void> {
+	try {
+		await chrome.debugger.sendCommand({ tabId }, 'Runtime.disable');
+		await chrome.debugger.sendCommand({ tabId }, 'Log.disable');
+	} catch {
+		// Debugger já desanexado.
+	}
+	for (const action of ['__rrweb_stop', 'probeIdle']) {
+		try {
+			await chrome.tabs.sendMessage(tabId, { action });
+		} catch {
+			// Aba já fechada.
+		}
+	}
+}
+
 // Encerra qualquer sessão de gravação ativa associada à tab. Usado tanto pelo
 // stopDebugging (com debugger ainda anexado) quanto pelo detach externo.
 // stopSession é idempotente; se a sessão já foi parada (usuário clicou
@@ -2621,22 +2752,7 @@ function isDebuggerDetachedError(error: unknown): boolean {
 async function stopRecordingForTab(tabId: number): Promise<void> {
 	const activeSession = await recorder.getActiveByTab(tabId);
 	if (!activeSession) return;
-	try {
-		await chrome.debugger.sendCommand({ tabId }, 'Runtime.disable');
-		await chrome.debugger.sendCommand({ tabId }, 'Log.disable');
-	} catch {
-		// Debugger pode ter sido detached por outro caminho — ignorar.
-	}
-	try {
-		await chrome.tabs.sendMessage(tabId, { action: '__rrweb_stop' });
-	} catch {
-		// Tab pode ter fechado.
-	}
-	try {
-		await chrome.tabs.sendMessage(tabId, { action: 'probeIdle' });
-	} catch {
-		// Tab pode ter fechado.
-	}
+	await stopCaptureInTab(tabId);
 	await recorder.stopSession(activeSession.id);
 	broadcastRecordingState({ tabId, active: false, sessionId: activeSession.id });
 }
@@ -2652,7 +2768,7 @@ function cleanupLocalSessionState(): void {
 	// stopDebugging já chamou `continueRequest` em cada entry; no detach
 	// externo o próprio Chrome retoma as requests pausadas.
 	pendingInterceptions.clear();
-	pendingRequestModified.clear();
+	requestStageEffects.clear();
 	// Cancela timers pendentes — qualquer patchRequest após detach cairia em
 	// allRequests undefined.
 	for (const t of pendingTimingTimers.values()) clearTimeout(t);
@@ -2685,7 +2801,7 @@ async function stopDebugging(): Promise<boolean> {
 		]);
 		for (const requestId of pendingRequestIds) {
 			try {
-				await continueRequest(requestId);
+				await releasePending(requestId);
 				console.log(`Continued pending request ${requestId} before stopping`);
 			} catch (error) {
 				if (isDebuggerDetachedError(error)) {
@@ -2697,7 +2813,7 @@ async function stopDebugging(): Promise<boolean> {
 			// A UI precisa parar de mostrar a request como pendente antes de
 			// `cleanupLocalSessionState` zerar `allRequests`.
 			try {
-				await patchRequest(requestId, { isWaiting: false });
+				await patchRequest(requestId, pendingUpdatesOnStop(requestId));
 			} catch (patchError) {
 				console.warn(
 					`[interception] falha ao marcar ${requestId} como não pendente no stop:`,
@@ -2800,18 +2916,12 @@ function debuggerEventListener(
 			// breakpoint da request que falhou — nenhuma delas poderá ser resolvida.
 			const failedFetchRequestId = timingTracker.discardByNetworkId(params?.requestId);
 			if (failedFetchRequestId) {
-				pendingRequestModified.delete(failedFetchRequestId);
-				const hadPending =
-					pendingInterceptions.delete(failedFetchRequestId) ||
-					Object.hasOwn(pendingResponses, failedFetchRequestId);
-				if (hadPending) {
-					delete pendingResponses[failedFetchRequestId];
-					void patchRequest(failedFetchRequestId, { isWaiting: false }).catch((err) => {
-						console.warn(
-							`[interception] falha ao limpar pending ${failedFetchRequestId} após loadingFailed:`,
-							err,
-						);
-					});
+				requestStageEffects.delete(failedFetchRequestId);
+				if (
+					pendingInterceptions.has(failedFetchRequestId) ||
+					Object.hasOwn(pendingResponses, failedFetchRequestId)
+				) {
+					dropDeadPending(failedFetchRequestId);
 				}
 			}
 		} else {
@@ -2865,53 +2975,84 @@ function debuggerEventListener(
 	}
 }
 
-// Mapeia o `MatchedRuleAction` retornado pelo matcher para a lista de tipos
-// exibidos na coluna "Tipo" do histórico. Phase 1: cobre os 7 tipos do schema
-// dual-stage; Phase 3 expandirá para chains compostas (ex.: requestModify +
-// mock → ['requestModify', 'mock']). Não tratamos composições aqui ainda.
-function deriveAppliedTypesFromMatch(match: MatchedRuleAction | undefined): AppliedType[] {
-	if (!match) return ['proxy'];
-	switch (match.type) {
-		case 'breakpoint':
-			return ['breakpoint'];
-		case 'requestDelay':
-			return ['latency'];
-		case 'mock':
-			return ['mock'];
-		case 'transform':
-			return ['transform'];
-		case 'requestModify':
-			return ['requestModify'];
-		case 'responseModify':
-			return ['responseModify'];
-		case 'block':
-			return ['block'];
-	}
+// Tipos exibidos na coluna "Tipo" a partir das ações que de fato rodaram.
+// O histórico mostra um único "breakpoint", sem distinguir o estágio.
+function toHistoryAppliedTypes(executed: AppliedType[]): AppliedType[] {
+	if (executed.length === 0) return ['proxy'];
+	const types = executed.map((type) =>
+		type === 'requestBreakpoint' || type === 'responseBreakpoint' ? 'breakpoint' : type,
+	);
+	return [...new Set<AppliedType>(types)];
 }
 
-// Phase 3: contexto injetado nos appliers do pipeline. Encapsula CDP wrapper,
-// wait, e enfileiramento da fila pendingInterceptions (com broadcast pra UI).
-function createPipelineContext(): ExecutionContext {
+function totalDelayMs(plan: PlannedAction[]): number | undefined {
+	const delays = plan.flatMap(({ action }) =>
+		action.type === 'requestDelay' ? [action.timeMs] : [],
+	);
+	return delays.length > 0 ? delays.reduce((sum, ms) => sum + ms, 0) : undefined;
+}
+
+// Contexto injetado nos appliers do pipeline. O breakpoint só é publicado para
+// a UI depois que o registro foi persistido (ver `publishPendingInterception`),
+// por isso o applier entrega a entry ao caller em vez de enfileirar direto.
+function createPipelineContext(
+	onBreakpoint: (entry: QueuedInterception) => void,
+): ExecutionContext {
 	return {
 		sendDebuggerCommand: (method, paramsArg) => sendDebuggerCommand(method, paramsArg),
 		wait,
-		enqueuePendingInterception: (entry) => {
-			pendingInterceptions.set(entry.requestId, entry);
-			// Phase 5: broadcast carrega a entry inteira pra UI mergear no estado
-			// sem precisar de round-trip por `getPendingInterceptions`. Mantemos
-			// `requestId` no top-level pra compat com listeners que só leem ele.
-			chrome.runtime
-				.sendMessage({
-					action: 'newPendingInterception',
-					requestId: entry.requestId,
-					interception: entry,
-				})
-				.catch(() => {
-					// Sem listener mounted é cenário comum (UI fechada) — não escalamos
-					// no console pra manter o ruído baixo.
-				});
-		},
+		enqueuePendingInterception: onBreakpoint,
+		runAdvancedTransform: runAdvancedTransformInOffscreen,
 	};
+}
+
+// A UI recebe só o estado editável; `original` duplicaria o corpo da resposta
+// em cada mensagem e não é usado fora do service worker.
+function toPendingView({ original: _original, ...view }: QueuedInterception): PendingInterception {
+	return view;
+}
+
+function publishPendingInterception(entry: QueuedInterception): void {
+	pendingInterceptions.set(entry.requestId, entry);
+	// O broadcast carrega a entry inteira pra UI mergear no estado sem precisar
+	// de round-trip por `getPendingInterceptions`.
+	chrome.runtime
+		.sendMessage({
+			action: 'newPendingInterception',
+			requestId: entry.requestId,
+			interception: toPendingView(entry),
+		})
+		.catch(() => {
+			// Sem listener mounted é cenário comum (UI fechada) — não escalamos
+			// no console pra manter o ruído baixo.
+		});
+}
+
+// Rótulo do erro exibido no histórico, conforme a ação que falhou.
+function describeChainFailure(error: unknown): string {
+	const message = getErrorMessage(error);
+	if (!(error instanceof ChainActionError)) return `Falha ao aplicar regra: ${message}`;
+	if (error.actionType === 'transform') return `Transform falhou: ${message}`;
+	if (error.actionType === 'mock') return `Falha ao aplicar mock: ${message}`;
+	if (error.actionType === 'responseModify') return `Falha ao modificar resposta: ${message}`;
+	return `Falha ao aplicar regra: ${message}`;
+}
+
+// Aborta a request cuja chain falhou e devolve o motivo para o histórico. A
+// página encerrar a request ou a análise parar durante um atraso não é defeito
+// da regra — e aí não há mais o que abortar.
+async function abortFailedChain(requestId: string, error: unknown): Promise<string> {
+	if (isInterceptionGoneError(error)) return ENDED_BY_PAGE;
+	if (isDebuggerDetachedError(error)) return 'análise encerrada antes de a regra terminar';
+	const captureError = describeChainFailure(error);
+	console.error(captureError, error);
+	try {
+		await sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Failed' });
+	} catch (failError) {
+		console.error(`Erro ao abortar ${requestId} após falha de regra:`, failError);
+		return `${captureError}; falha ao sinalizar erro para o navegador: ${getErrorMessage(failError)}`;
+	}
+	return captureError;
 }
 
 // Helper: builda InterceptedResponse pra terminais do Request stage (mock e
@@ -2993,6 +3134,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 		request,
 		responseStatusCode,
 		responseStatusText,
+		responseErrorReason,
 		responseHeaders,
 		resourceType,
 		networkId,
@@ -3017,13 +3159,32 @@ async function handleRequestPaused(params: any): Promise<void> {
 	}
 
 	// Request stage: responseStatusCode é undefined (a request ainda não foi para a rede).
-	// Response stage: responseStatusCode é sempre um número.
+	// Response stage: responseStatusCode é um número OU responseErrorReason veio
+	// preenchido (a rede falhou e não há resposta).
 	const isResponseStage = typeof responseStatusCode === 'number';
 
 	const requestHeaders = requestHeadersToRecord(request.headers);
 	const postData = typeof request.postData === 'string' ? request.postData : undefined;
 
+	if (responseErrorReason) {
+		await handleNetworkFailure(
+			requestId,
+			networkId,
+			resourceType,
+			{ url, method, headers: requestHeaders, ...(postData !== undefined ? { postData } : {}) },
+			responseErrorReason,
+		);
+		return;
+	}
+
 	if (!isResponseStage) {
+		// O CDP não expõe o conteúdo de uploads de arquivo: sem corpo, matcher de
+		// body não casa. Avisa para que a regra "ignorada" tenha explicação.
+		if (request.hasPostData && postData === undefined && rulesNeedBody(rules, 'request')) {
+			console.warn(
+				`Corpo da request ${requestId} indisponível no CDP — regras com matcher de body não casam: ${url}`,
+			);
+		}
 		// Phase 3: pipeline stage-aware substitui o `processRequestStage` legado.
 		// `findMatchingRulesChain` retorna a chain ordenada de regras stage='request'
 		// que casam; `processStageChain` achata em `PlannedAction[]` cortando no
@@ -3049,21 +3210,48 @@ async function handleRequestPaused(params: any): Promise<void> {
 			headers: requestHeaders,
 			...(postData !== undefined ? { postData } : {}),
 		};
-		const pipelineCtx = createPipelineContext();
+		const breakpoints: QueuedInterception[] = [];
+		const pipelineCtx = createPipelineContext((entry) => breakpoints.push(entry));
 		const startedAt = Date.now();
-		const result = await executeChain(
-			plan,
-			requestId,
-			'request',
-			{ request: initialRequestSnapshot },
-			pipelineCtx,
-		);
+		let result: ChainResult;
+		try {
+			result = await executeChain(
+				plan,
+				requestId,
+				'request',
+				{ request: initialRequestSnapshot },
+				pipelineCtx,
+			);
+		} catch (error) {
+			const captureError = await abortFailedChain(requestId, error);
+			timingTracker.discardByNetworkId(networkId);
+			await recordCapture(requestId, {
+				url,
+				method,
+				// 0 = a request não chegou à rede, mesma convenção das bloqueadas.
+				status: 0,
+				statusText: '',
+				headers: {},
+				type: resourceType,
+				timestamp: startedAt,
+				request: {
+					headers: requestHeaders,
+					...(postData !== undefined ? { postData } : {}),
+				},
+				response: { headers: {} },
+				appliedTypes: toHistoryAppliedTypes(
+					error instanceof ChainActionError ? error.appliedTypes : [],
+				),
+				captureError,
+			});
+			return;
+		}
 
 		// Persistência por tipo de terminal:
 		// - mock/block: curto-circuitaram a rede; Response stage nunca verá esta
 		//   request, então gravamos aqui.
-		// - breakpoint: pendingInterceptions já populado pelo applier; UI resolve
-		//   via approve. Não persistimos snapshot final aqui (Phase 5 o fará).
+		// - breakpoint: gravado como pendente (sem status) para aparecer na
+		//   timeline; o Response stage substitui o registro com a resposta.
 		// - sem terminal mas cdpReleased: requestModify/requestDelay continuaram a
 		//   request — Response stage vai capturar e persistir normalmente.
 		// - sem terminal sem cdpReleased (chain só com modifiers que não emitiram
@@ -3072,6 +3260,12 @@ async function handleRequestPaused(params: any): Promise<void> {
 		// chain. Quando o chain só modifica (sem terminal) a request continua pra
 		// rede e o map carrega o snapshot até o Response stage.
 		const requestModified = diffRequestSnapshots(initialRequestSnapshot, result.requestSnapshot);
+		const delayMs = totalDelayMs(plan);
+		const effects: RequestStageEffects = {
+			appliedTypes: toHistoryAppliedTypes(result.appliedTypes),
+			...(requestModified ? { requestModified } : {}),
+			...(delayMs !== undefined ? { delayMs } : {}),
+		};
 
 		if (result.terminated && result.terminalKind === 'mock' && result.responseSnapshot) {
 			const persisted = buildRequestMockResponse(
@@ -3086,14 +3280,8 @@ async function handleRequestPaused(params: any): Promise<void> {
 				startedAt,
 				requestModified,
 			);
-			applyPrivacyToInterceptedResponse(persisted);
-			await persistRequest(requestId, persisted);
 			timingTracker.discardByNetworkId(networkId);
-			if (attachedTabId !== null) {
-				emitNetworkEventForSession(attachedTabId, requestId, persisted).catch((err) => {
-					console.warn('[session] emitNetworkEventForSession (request-mock) falhou:', err);
-				});
-			}
+			await recordCapture(requestId, { ...persisted, ...effects });
 		} else if (result.terminated && result.terminalKind === 'block') {
 			const blockAction = plan.find((p) => p.action.type === 'block')?.action;
 			const errorReason =
@@ -3103,14 +3291,8 @@ async function handleRequestPaused(params: any): Promise<void> {
 				errorReason,
 				requestModified,
 			);
-			applyPrivacyToInterceptedResponse(persisted);
-			await persistRequest(requestId, persisted);
 			timingTracker.discardByNetworkId(networkId);
-			if (attachedTabId !== null) {
-				emitNetworkEventForSession(attachedTabId, requestId, persisted).catch((err) => {
-					console.warn('[session] emitNetworkEventForSession (request-block) falhou:', err);
-				});
-			}
+			await recordCapture(requestId, { ...persisted, ...effects });
 		} else if (!result.terminated && !result.cdpReleased) {
 			// Estado inválido do pipeline: chain casou (plan.length > 0) mas
 			// executeChain retornou sem terminal nem release de CDP — não é o
@@ -3123,24 +3305,46 @@ async function handleRequestPaused(params: any): Promise<void> {
 					`Plan length=${plan.length}, terminalKind=${result.terminalKind}. ` +
 					'Suspeita: applier ignorou contrato de release.',
 			);
-		} else if (!result.terminated && requestModified) {
-			// Chain continuou pra rede (requestModify/requestDelay). Guarda o
-			// snapshot pra Response stage consumir ao persistir.
+		} else {
+			// Segue (ou seguirá, após o breakpoint) para a rede: o Response stage
+			// consome estes efeitos ao persistir.
 			if (
-				pendingRequestModified.size >= MAX_PENDING_REQUEST_MODIFIED &&
-				!pendingRequestModified.has(requestId)
+				requestStageEffects.size >= MAX_REQUEST_STAGE_EFFECTS &&
+				!requestStageEffects.has(requestId)
 			) {
-				const oldest = pendingRequestModified.keys().next().value;
-				if (oldest !== undefined) pendingRequestModified.delete(oldest);
+				const oldest = requestStageEffects.keys().next().value;
+				if (oldest !== undefined) requestStageEffects.delete(oldest);
 			}
-			pendingRequestModified.set(requestId, requestModified);
+			requestStageEffects.set(requestId, effects);
 			// Linka o fetchId já no Request stage para que Network.loadingFailed
-			// consiga localizar e podar o snapshot se a resposta nunca chegar.
+			// localize e pode estes efeitos (e a pendência do breakpoint) se a
+			// request morrer antes da resposta.
 			timingTracker.linkFetchId(networkId, requestId);
-		} else if (result.terminated && result.terminalKind === 'breakpoint') {
-			// Linka o fetchId para que loadingFailed consiga podar a pending se a
-			// request pausada morrer antes da aprovação.
-			timingTracker.linkFetchId(networkId, requestId);
+			if (breakpoints.length === 0) return;
+
+			// Só o histórico: o evento da sessão sai no desfecho da request, senão
+			// ela apareceria duas vezes no replay.
+			const persisted = persistRequest(requestId, {
+				url,
+				method,
+				// 0 = ainda sem resposta HTTP, mesma convenção das bloqueadas.
+				status: 0,
+				statusText: '',
+				headers: {},
+				type: resourceType,
+				timestamp: startedAt,
+				request: {
+					headers: requestHeaders,
+					...(postData !== undefined ? { postData } : {}),
+				},
+				response: { headers: {} },
+				isWaiting: true,
+				...effects,
+			});
+			// `persistRequest` já avisou a UI de forma síncrona: publicar sem esperar o
+			// IndexedDB evita uma janela em que a request morta voltaria para a fila.
+			for (const entry of breakpoints) publishPendingInterception(entry);
+			await persisted;
 		}
 		return;
 	}
@@ -3164,53 +3368,38 @@ async function handleRequestPaused(params: any): Promise<void> {
 	console.log('Method:', method);
 	console.log('Resource Type:', resourceType);
 
-	// Phase 3: filtra por stage='response' — evita que regras stage='request'
-	// reapareçam aqui (já foram executadas pelo pipeline no Request stage).
-	// Body matcher fica conservador: o body do response ainda não foi capturado
-	// neste ponto (capturamos depois via getDecodedResponseBody), então passamos
-	// body=undefined e o matcher trata como pass (linha 124 de ruleMatching.ts).
-	const matchedAction = findMatchingRuleAction(
-		rules,
-		{
+	const withRequestEffects = consumeRequestStageEffects(requestId);
+
+	// Nem toda resposta possui corpo disponível para captura (ex.: redirect/204/HEAD).
+	const bodyUnavailableReason = getCaptureBodyUnavailableReason(method, responseStatusCode);
+	const contentType = getHeaderValue(responseHeadersRecord, 'content-type');
+	const captureBody = (): Promise<DecodedBody | { captureFailure: unknown }> =>
+		getDecodedResponseBody(requestId, contentType).catch((error) => ({ captureFailure: error }));
+
+	// Regras com matcher de body só podem ser avaliadas depois da captura.
+	let captured =
+		!bodyUnavailableReason && rulesNeedBody(rules, 'response') ? await captureBody() : undefined;
+
+	const { actions: plan } = processStageChain(
+		findMatchingRulesChain(rules, 'response', {
 			url,
 			method,
 			headers: requestHeaders,
-		},
-		'response',
+			responseHeaders: responseHeadersRecord,
+			...(captured && 'body' in captured ? { body: captured.body } : {}),
+		}),
 	);
+	const isMock = plan.at(-1)?.action.type === 'mock';
 
-	if (matchedAction?.type === 'mock') {
-		console.log(`Applying mock for ${url}`);
-		// Mock sem latência no Response stage (latência já foi tratada no Request stage).
-		// Descarta o timing pendente — mock não viaja na rede.
-		timingTracker.discardByNetworkId(networkId);
-		await applyMockResponse(requestId, matchedAction.action, {
-			url,
-			method,
-			requestHeaders,
-			postData,
-			responseStatusCode,
-			responseStatusText: statusText,
-			responseHeaders: responseHeaderArray,
-			resourceType,
-		});
-		return;
-	}
-
-	// Verificar se existe uma regra de breakpoint para essa requisição
-	if (matchedAction?.type === 'breakpoint') {
-		console.log(`Applying breakpoint for ${url}`);
-		// Não precisamos fazer nada especial aqui, pois o fluxo normal já vai interceptar a requisição
-		// e adicionar à lista de pendingResponses para o usuário interagir
-	}
-
-	// Nem toda resposta possui corpo disponível para captura (ex.: redirect/204/HEAD).
+	// Mock substitui a resposta inteira: não precisa do corpo original.
 	let body: string | undefined;
-	const bodyUnavailableReason = getCaptureBodyUnavailableReason(method, responseStatusCode);
-	if (!bodyUnavailableReason) {
-		try {
-			body = await getDecodedResponseBody(requestId);
-		} catch (error) {
+	let bodyEncoding: BodyEncoding | undefined;
+	if (!bodyUnavailableReason && !isMock) {
+		captured ??= await captureBody();
+		if ('body' in captured) {
+			({ body, bodyEncoding } = captured);
+		} else {
+			const error = captured.captureFailure;
 			const captureError = getErrorMessage(error);
 			console.error(`Falha ao capturar corpo da resposta para ${requestId}:`, error);
 
@@ -3244,25 +3433,20 @@ async function handleRequestPaused(params: any): Promise<void> {
 				captureError: continueErrorMessage
 					? `${captureError}; falha ao continuar request: ${continueErrorMessage}`
 					: captureError,
-				appliedTypes: deriveAppliedTypesFromMatch(matchedAction),
+				// A resposta seguiu intacta: nenhuma regra de resposta rodou.
+				...withRequestEffects([]),
 			};
 
-			applyPrivacyToInterceptedResponse(failedCaptureRequest);
-
-			persistRequest(requestId, failedCaptureRequest).catch((persistError) => {
+			recordCapture(requestId, failedCaptureRequest).catch((persistError) => {
 				console.error(`Falha ao persistir erro de captura para ${requestId}:`, persistError);
 			});
-			if (attachedTabId !== null) {
-				emitNetworkEventForSession(attachedTabId, requestId, failedCaptureRequest).catch((err) => {
-					console.warn('[session] emitNetworkEventForSession (captureError) falhou:', err);
-				});
-			}
 			return;
 		}
 	}
 
-	// Criar objeto de resposta
-	const responseObj = buildResponseSnapshot({
+	// `response.*` guarda sempre o que o servidor devolveu; o que as regras
+	// alteraram vai em `responseModified`.
+	const baseRecord = buildResponseSnapshot({
 		url,
 		method,
 		status: responseStatusCode,
@@ -3273,146 +3457,238 @@ async function handleRequestPaused(params: any): Promise<void> {
 		requestHeaders,
 		postData,
 		body,
-		bodyUnavailableReason,
+		bodyEncoding,
+		bodyUnavailableReason: isMock ? undefined : bodyUnavailableReason,
 		timestamp: Date.now(),
 	});
 
-	// Quando Network.loadingFinished chegar (tipicamente depois do paused),
-	// o tracker emitirá `requestUpdated` com a duration final.
-	timingTracker.linkFetchId(networkId, requestId);
-
-	if (matchedAction?.type === 'transform') {
-		await applyTransformResponse(requestId, matchedAction.action, body, responseObj);
-		return;
+	if (isMock) {
+		// Mock não viaja na rede: descarta o timing pendente.
+		timingTracker.discardByNetworkId(networkId);
+	} else {
+		// Quando Network.loadingFinished chegar (tipicamente depois do paused),
+		// o tracker emitirá `requestUpdated` com a duration final.
+		timingTracker.linkFetchId(networkId, requestId);
 	}
 
-	const willIntercept = matchedAction?.type === 'breakpoint';
-	const appliedTypes = deriveAppliedTypesFromMatch(matchedAction);
-	const delayMs = matchedAction?.type === 'requestDelay' ? matchedAction.action.timeMs : undefined;
-	// Phase 7: consome snapshot deixado pelo Request stage (chain modify-only).
-	const requestModifiedFromRequestStage = pendingRequestModified.get(requestId);
-	if (requestModifiedFromRequestStage) {
-		pendingRequestModified.delete(requestId);
-	}
-	const carriedAppliedTypes: AppliedType[] = requestModifiedFromRequestStage
-		? Array.from(new Set<AppliedType>(['requestModify', ...appliedTypes]))
-		: appliedTypes;
-	const persistedRequest: InterceptedResponse = willIntercept
-		? {
-				...responseObj,
-				isWaiting: true,
-				appliedTypes: carriedAppliedTypes,
-				...(requestModifiedFromRequestStage
-					? { requestModified: requestModifiedFromRequestStage }
-					: {}),
-			}
-		: {
-				...responseObj,
-				appliedTypes: carriedAppliedTypes,
-				...(delayMs !== undefined ? { delayMs } : {}),
-				...(requestModifiedFromRequestStage
-					? { requestModified: requestModifiedFromRequestStage }
-					: {}),
-			};
-
-	applyPrivacyToInterceptedResponse(persistedRequest);
-
-	// Sub-projeto 3 — pipeline: extrai signals da response e atualiza techs do host.
-	// Roda só quando há tabId conhecido (debugger anexado a um targetTab válido).
-	if (targetTabId !== null) {
-		try {
-			ingestBgSignalsForRequest(targetTabId, persistedRequest);
-		} catch (err) {
-			console.warn('[live-insights] falha em ingestBgSignalsForRequest:', err);
-		}
-	}
-
-	if (willIntercept) {
-		await persistRequest(requestId, persistedRequest);
-		if (attachedTabId !== null) {
-			emitNetworkEventForSession(attachedTabId, requestId, persistedRequest).catch((err) => {
-				console.warn('[session] emitNetworkEventForSession (breakpoint) falhou:', err);
-			});
-		}
-		console.log(`Intercepting response for ${url}`);
-		pendingResponses[requestId] = persistedRequest;
-		// Phase 5: também enfileira na fila unificada `pendingInterceptions` para
-		// que o novo `PendingInterceptionDialog` consuma response-stage breakpoints
-		// pela mesma rota das outras stages. Mantemos `pendingResponses` populado
-		// porque `handleApproveResponse`/`handleApproveResponseWithEdit` legados
-		// ainda dependem dele durante a transição.
-		const responseBreakpointEntry: PendingInterception = {
-			stage: 'response',
+	if (plan.length > 0) {
+		await runResponseChain(plan, {
 			requestId,
-			ruleId: matchedAction?.rule.id ?? '',
-			...(matchedAction?.action.type === 'breakpoint' && matchedAction.action.description
-				? { description: matchedAction.action.description }
-				: {}),
-			url,
-			method,
 			request: {
+				url,
+				method,
 				headers: requestHeaders,
-				...(postData !== undefined ? { postData } : {}),
+				...(postData !== undefined && { postData }),
 			},
 			response: {
 				status: responseStatusCode,
 				statusPhrase: statusText,
 				headers: responseHeadersRecord,
-				...(body !== undefined ? { body } : {}),
+				headerEntries: responseHeaderArray,
+				...(body !== undefined ? { body, bodyEncoding } : {}),
 			},
+			baseRecord,
+			withRequestEffects,
+		});
+		return;
+	}
+
+	// Pass-through: a rede tem prioridade sobre IndexedDB. Continua a request primeiro
+	// e só depois dispara persistência (fire-and-forget) — assim páginas com muitas
+	// requests/IndexedDB lento não acumulam latência artificial no tráfego não-interceptado.
+	let continueErrorMessage: string | undefined;
+	try {
+		await continueRequest(requestId);
+	} catch (error) {
+		continueErrorMessage = getErrorMessage(error);
+		console.error(`Falha ao continuar request ${requestId}:`, error);
+	}
+
+	const record: InterceptedResponse = {
+		...baseRecord,
+		...withRequestEffects([]),
+		...(continueErrorMessage ? { captureError: continueErrorMessage } : {}),
+	};
+	recordCapture(requestId, record).catch((persistError) => {
+		console.error(`Falha ao persistir request ${requestId}:`, persistError);
+	});
+	ingestInsightsFor(record);
+
+	// Recommendations engine — só roda no pass-through (resposta real do
+	// servidor). Respostas alteradas por regra são puladas pra evitar recomendar
+	// sobre payload sintético. Hits são broadcast como liveRecommendation e
+	// persistidos quando há sessão ativa.
+	if (attachedTabId !== null) {
+		await runRecommendationsForResponse(attachedTabId, networkId, requestId, record);
+	}
+}
+
+// Retira os efeitos do Request stage (a entry nunca sobrevive ao desfecho da
+// request) e devolve como combiná-los com o que rodou no Response stage.
+function consumeRequestStageEffects(
+	requestId: string,
+): (executed: AppliedType[]) => Partial<InterceptedResponse> {
+	const effects = requestStageEffects.get(requestId);
+	requestStageEffects.delete(requestId);
+	return (executed) => {
+		const responseTypes = toHistoryAppliedTypes(executed);
+		if (!effects) return { appliedTypes: responseTypes };
+		const appliedTypes = executed.length > 0 ? responseTypes : [];
+		return {
+			...effects,
+			appliedTypes: [...new Set([...effects.appliedTypes, ...appliedTypes])],
 		};
-		pendingInterceptions.set(requestId, responseBreakpointEntry);
+	};
+}
+
+// A rede falhou (DNS, conexão recusada, CORS, bloqueio de outra extensão). Não
+// há resposta para as regras agirem: registra o motivo e deixa o Chrome
+// entregar o erro à página.
+async function handleNetworkFailure(
+	requestId: string,
+	networkId: string | undefined,
+	resourceType: string,
+	request: RequestSnapshot,
+	errorReason: string,
+): Promise<void> {
+	const withRequestEffects = consumeRequestStageEffects(requestId);
+	timingTracker.linkFetchId(networkId, requestId);
+	let captureError = `Falha de rede (${errorReason}).`;
+	try {
+		await continueRequest(requestId);
+	} catch (error) {
+		console.error(`Falha ao liberar ${requestId} após erro de rede:`, error);
+		captureError += ` Falha ao continuar request: ${getErrorMessage(error)}`;
+	}
+	await recordCapture(requestId, {
+		url: request.url,
+		method: request.method,
+		// 0 = nenhuma resposta HTTP, mesma convenção das requests bloqueadas.
+		status: 0,
+		statusText: errorReason,
+		headers: {},
+		type: resourceType,
+		timestamp: Date.now(),
+		request: {
+			headers: request.headers,
+			...(request.postData !== undefined ? { postData: request.postData } : {}),
+		},
+		response: { headers: {} },
+		captureError,
+		...withRequestEffects([]),
+	});
+}
+
+// Saída única do histórico: persiste (já com a redação aplicada) e emite o
+// evento de rede na sessão de replay. `persistRequest` redige o objeto antes do
+// primeiro await, então o evento nunca vê o conteúdo original.
+async function recordCapture(requestId: string, record: InterceptedResponse): Promise<void> {
+	const persisted = persistRequest(requestId, record);
+	if (attachedTabId !== null) {
+		emitNetworkEventForSession(attachedTabId, requestId, record).catch((err) => {
+			console.warn(`[session] emitNetworkEventForSession falhou para ${requestId}:`, err);
+		});
+	}
+	await persisted;
+}
+
+// Sub-projeto 3 — pipeline: extrai signals da response e atualiza techs do host.
+// O tráfego vem da aba anexada — é nela que os sinais são contabilizados.
+function ingestInsightsFor(record: InterceptedResponse): void {
+	if (attachedTabId === null) return;
+	try {
+		ingestBgSignalsForRequest(attachedTabId, record);
+	} catch (err) {
+		console.warn('[live-insights] falha em ingestBgSignalsForRequest:', err);
+	}
+}
+
+interface ResponseChainInput {
+	requestId: string;
+	request: RequestSnapshot;
+	response: ResponseSnapshot;
+	baseRecord: InterceptedResponse;
+	withRequestEffects: (executed: AppliedType[]) => Partial<InterceptedResponse>;
+}
+
+// Executa a chain de regras do Response stage e registra o desfecho. Em falha,
+// a request é abortada e o erro fica visível no histórico — devolver a resposta
+// original esconderia que a regra não funcionou.
+async function runResponseChain(plan: PlannedAction[], input: ResponseChainInput): Promise<void> {
+	const { requestId, request, response, baseRecord, withRequestEffects } = input;
+	const startedAt = Date.now();
+	const breakpoints: QueuedInterception[] = [];
+	let result: ChainResult;
+	try {
+		result = await executeChain(
+			plan,
+			requestId,
+			'response',
+			{ request, response },
+			createPipelineContext((entry) => breakpoints.push(entry)),
+		);
+	} catch (error) {
+		const captureError = await abortFailedChain(requestId, error);
+		await recordCapture(requestId, {
+			...baseRecord,
+			...withRequestEffects(error instanceof ChainActionError ? error.appliedTypes : []),
+			captureError,
+		});
+		return;
+	}
+
+	const effects = withRequestEffects(result.appliedTypes);
+	if (result.terminalKind === 'mock' && result.responseSnapshot) {
+		await recordCapture(requestId, {
+			...buildRequestMockResponse(
+				{
+					url: request.url,
+					method: request.method,
+					resourceType: baseRecord.type,
+					requestHeaders: request.headers,
+					postData: request.postData,
+				},
+				result.responseSnapshot,
+				startedAt,
+			),
+			...effects,
+		});
+		return;
+	}
+
+	const responseModified = result.responseSnapshot
+		? diffResponseSnapshots(response, result.responseSnapshot)
+		: undefined;
+	const delayMs = totalDelayMs(plan);
+	const record: InterceptedResponse = {
+		...baseRecord,
+		...effects,
+		...(responseModified ? { responseModified } : {}),
+		...(result.appliedTypes.includes('transform') ? { isTransformed: true } : {}),
+		...(delayMs !== undefined ? { delayMs } : {}),
+		...(result.terminalKind === 'breakpoint' ? { isWaiting: true } : {}),
+	};
+	await recordCapture(requestId, record);
+	ingestInsightsFor(record);
+
+	for (const entry of breakpoints) {
+		pendingResponses[requestId] = record;
+		publishPendingInterception(entry);
 		chrome.runtime
 			.sendMessage({
-				action: 'newPendingInterception',
+				action: 'newPendingResponse',
 				requestId,
-				interception: responseBreakpointEntry,
+				url: record.url,
+				method: record.method,
+				status: record.status,
+				statusText: record.statusText,
+				type: record.type,
+				mimeType: record.mimeType,
+				response: record,
 			})
-			.catch(() => {});
-		chrome.runtime.sendMessage({
-			action: 'newPendingResponse',
-			requestId,
-			url,
-			method,
-			status: responseStatusCode,
-			statusText,
-			type: resourceType,
-			mimeType,
-			response: persistedRequest,
-		});
-		console.log(`Response for ${url} is now pending user approval`);
-	} else {
-		// Pass-through: a rede tem prioridade sobre IndexedDB. Continua a request primeiro
-		// e só depois dispara persistência (fire-and-forget) — assim páginas com muitas
-		// requests/IndexedDB lento não acumulam latência artificial no tráfego não-interceptado.
-		let continueErrorMessage: string | undefined;
-		try {
-			await continueRequest(requestId);
-		} catch (error) {
-			continueErrorMessage = getErrorMessage(error);
-			console.error(`Falha ao continuar request ${requestId}:`, error);
-		}
-
-		const toPersist: InterceptedResponse = continueErrorMessage
-			? { ...persistedRequest, captureError: continueErrorMessage }
-			: persistedRequest;
-
-		persistRequest(requestId, toPersist).catch((persistError) => {
-			console.error(`Falha ao persistir request ${requestId}:`, persistError);
-		});
-		if (attachedTabId !== null) {
-			emitNetworkEventForSession(attachedTabId, requestId, toPersist).catch((err) => {
-				console.warn('[session] emitNetworkEventForSession (pass-through) falhou:', err);
+			.catch(() => {
+				// UI fechada: sem listener para o broadcast.
 			});
-		}
-
-		// Recommendations engine — só roda no pass-through (resposta real do
-		// servidor). Mocks/transforms são pulados pra evitar recomendar sobre
-		// payload sintético. Hits são broadcast como liveRecommendation e
-		// persistidos quando há sessão ativa.
-		if (attachedTabId !== null) {
-			await runRecommendationsForResponse(attachedTabId, networkId, requestId, toPersist);
-		}
 	}
 }
 
@@ -3422,137 +3698,25 @@ async function continueRequest(requestId: string): Promise<void> {
 	console.log(`Continued request ${requestId}`);
 }
 
-// Aplica um mock como resposta para uma requisição
-async function applyMockResponse(
-	requestId: string,
-	mock: MockAction,
-	originalRequest: {
-		url: string;
-		method: string;
-		requestHeaders: Record<string, string>;
-		postData?: string;
-		responseStatusCode: number;
-		responseStatusText: string;
-		responseHeaders: { name: string; value: string }[];
-		resourceType: string;
-	},
-): Promise<void> {
-	const startedAt = Date.now();
-	try {
-		const responseHeaders = { ...mock.headers };
-		if (mock.contentType && !getHeaderValue(responseHeaders, 'content-type')) {
-			responseHeaders['Content-Type'] = mock.contentType;
-		}
-
-		const headerArray = headersRecordToArray(responseHeaders);
-		const bodyValidation = validateMockBody(originalRequest.method, mock.status, mock.body);
-		// Phase 1: Mock perdeu o campo `latency`. Composições `mock + delay`
-		// agora são expressas como duas actions no array `rule.actions`
-		// (`[requestDelay, mock]`). Em Phase 3 o pipeline `executeChain` aplicará
-		// o `requestDelay` ANTES de invocar `applyMockResponse`, então aqui
-		// continuamos sem `wait`.
-		const latencyMs = 0;
-
-		// Obter o texto do status para o código
-		const statusPhrase = getHttpStatusPhrase(mock.status, mock.statusPhrase);
-		const mimeType = getOptionalMimeTypeFromHeaders(responseHeaders);
-
-		// Criar objeto de resposta para armazenar no histórico
-		const mockAppliedTypes: AppliedType[] = latencyMs > 0 ? ['mock', 'latency'] : ['mock'];
-		const responseObj: InterceptedResponse = {
-			url: originalRequest.url,
-			method: originalRequest.method,
-			status: mock.status,
-			statusText: statusPhrase,
-			headers: responseHeaders,
-			...(mimeType !== undefined ? { mimeType } : {}),
-			type: 'mock',
-			timestamp: Date.now(),
-			isMocked: true,
-			request: {
-				headers: originalRequest.requestHeaders,
-				...(originalRequest.postData !== undefined ? { postData: originalRequest.postData } : {}),
-			},
-			response: {
-				headers: responseHeaders,
-				...(bodyValidation.shouldSendBody ? { body: bodyValidation.body } : {}),
-			},
-			mockLatencyMs: latencyMs,
-			appliedTypes: mockAppliedTypes,
-		};
-		if (bodyValidation.shouldSendBody) responseObj.body = bodyValidation.body;
-
-		const fulfillParams: {
-			requestId: string;
-			responseCode: number;
-			responsePhrase: string;
-			responseHeaders: { name: string; value: string }[];
-			body?: string;
-		} = {
-			requestId,
-			responseCode: mock.status,
-			responsePhrase: statusPhrase,
-			responseHeaders: headerArray,
-		};
-		if (bodyValidation.shouldSendBody) {
-			fulfillParams.body = encodeBodyToBase64(bodyValidation.body);
-		}
-
-		await sendDebuggerCommand('Fetch.fulfillRequest', fulfillParams);
-
-		responseObj.duration = Date.now() - startedAt;
-		responseObj.durationSource = 'mock';
-		await persistRequest(requestId, responseObj);
-		console.log(`Mock aplicado com sucesso para ${requestId}`);
-	} catch (error) {
-		const captureError = `Falha ao aplicar mock: ${getErrorMessage(error)}`;
-		console.error(captureError, error);
-
-		const failedMockRequest: InterceptedResponse = {
-			url: originalRequest.url,
-			method: originalRequest.method,
-			status: originalRequest.responseStatusCode,
-			statusText: originalRequest.responseStatusText,
-			headers: headersArrayToRecord(originalRequest.responseHeaders),
-			...(getOptionalMimeTypeFromHeaders(originalRequest.responseHeaders) !== undefined
-				? { mimeType: getOptionalMimeTypeFromHeaders(originalRequest.responseHeaders) }
-				: {}),
-			type: originalRequest.resourceType,
-			timestamp: Date.now(),
-			request: {
-				headers: originalRequest.requestHeaders,
-				...(originalRequest.postData !== undefined ? { postData: originalRequest.postData } : {}),
-			},
-			response: {
-				headers: headersArrayToRecord(originalRequest.responseHeaders),
-			},
-			captureError,
-			appliedTypes: ['mock'],
-		};
-
-		await persistRequest(requestId, failedMockRequest);
-
-		try {
-			await sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Failed' });
-		} catch (failError) {
-			const failMessage = getErrorMessage(failError);
-			console.error('Erro ao falhar requisição após falha do mock:', failError);
-			await patchRequest(requestId, {
-				captureError: `${captureError}; falha ao sinalizar erro para o navegador: ${failMessage}`,
-			});
-		}
-	}
-}
-
 // Garante que o offscreen document está vivo. O service worker MV3 não tem
 // `document` nem pode usar `new Function` (CSP), por isso o transform
 // avançado (JS) é executado num iframe sandbox hospedado dentro de um
 // offscreen document. Esta função é idempotente — se o documento já existe,
 // não cria de novo.
 const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
-let offscreenCreating: Promise<void> | null = null;
+let offscreenReady: Promise<void> | null = null;
 
-async function ensureOffscreenDocument(): Promise<void> {
+// Uma única verificação/criação em voo, compartilhada por todas as chamadas:
+// `hasDocument()` já responde true enquanto a página ainda carrega, e a mensagem
+// enviada antes de o listener dela existir se perderia.
+function ensureOffscreenDocument(): Promise<void> {
+	offscreenReady ??= createOffscreenDocumentIfMissing().finally(() => {
+		offscreenReady = null;
+	});
+	return offscreenReady;
+}
+
+async function createOffscreenDocumentIfMissing(): Promise<void> {
 	const offscreenApi = (
 		chrome as unknown as {
 			offscreen?: {
@@ -3574,34 +3738,19 @@ async function ensureOffscreenDocument(): Promise<void> {
 	if (offscreenApi.hasDocument && (await offscreenApi.hasDocument())) {
 		return;
 	}
-	if (offscreenCreating) {
-		await offscreenCreating;
-		return;
-	}
-	offscreenCreating = offscreenApi
-		.createDocument({
-			url: OFFSCREEN_DOCUMENT_PATH,
-			reasons: ['DOM_PARSER'],
-			justification:
-				'Executar JavaScript do usuário em sandbox isolado para regras de Transform avançadas (US-017).',
-		})
-		.finally(() => {
-			offscreenCreating = null;
-		});
-	await offscreenCreating;
-}
-
-interface AdvancedTransformReply {
-	ok: boolean;
-	output?: unknown;
-	error?: string;
+	await offscreenApi.createDocument({
+		url: OFFSCREEN_DOCUMENT_PATH,
+		reasons: ['DOM_PARSER'],
+		justification:
+			'Executar JavaScript do usuário em sandbox isolado para regras de Transform avançadas (US-017).',
+	});
 }
 
 async function runAdvancedTransformInOffscreen(
 	script: string,
 	parsedResponse: unknown,
 	timeoutMs = 5000,
-): Promise<AdvancedTransformReply> {
+): Promise<AdvancedTransformResult> {
 	await ensureOffscreenDocument();
 	const id = `adv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 	const reply = (await chrome.runtime.sendMessage({
@@ -3611,129 +3760,11 @@ async function runAdvancedTransformInOffscreen(
 		script,
 		response: parsedResponse,
 		timeoutMs,
-	})) as AdvancedTransformReply | undefined;
+	})) as AdvancedTransformResult | undefined;
 	if (!reply || typeof reply !== 'object') {
 		return { ok: false, error: 'Offscreen não retornou resposta para runAdvancedTransform' };
 	}
 	return reply;
-}
-
-// Aplica uma regra de Transform (declarativo ou advanced) ao body capturado e
-// devolve a resposta modificada via Fetch.fulfillRequest. Diferente de mock,
-// aqui a request já passou pela rede — o body original é insumo do transform.
-// Em qualquer falha (body indisponível, JSON inválido, operação errada,
-// advanced ainda não suportado), a request falha via Fetch.failRequest e o
-// erro é persistido em captureError — sem fallbacks silenciosos.
-async function applyTransformResponse(
-	requestId: string,
-	action: TransformAction,
-	originalBody: string | undefined,
-	baseResponse: InterceptedResponse,
-): Promise<void> {
-	const failWith = async (reason: string): Promise<void> => {
-		const captureError = `Transform falhou: ${reason}`;
-		console.error(captureError);
-		await persistRequest(requestId, {
-			...baseResponse,
-			captureError,
-			appliedTypes: ['transform'],
-		});
-		try {
-			await sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Failed' });
-		} catch (failError) {
-			const failMessage = getErrorMessage(failError);
-			console.error('Erro ao falhar requisição após falha do transform:', failError);
-			await patchRequest(requestId, {
-				captureError: `${captureError}; falha ao sinalizar erro para o navegador: ${failMessage}`,
-			});
-		}
-	};
-
-	if (originalBody === undefined) {
-		const reason = baseResponse.bodyUnavailableReason
-			? `corpo da resposta não disponível (${baseResponse.bodyUnavailableReason})`
-			: 'corpo da resposta não disponível';
-		await failWith(reason);
-		return;
-	}
-
-	const mode = action.mode ?? 'declarative';
-
-	let transformedBody: string;
-	if (mode === 'advanced') {
-		const script = action.advancedScript ?? '';
-		if (script.trim().length === 0) {
-			await failWith('script avançado vazio — escreva o corpo da função antes de salvar.');
-			return;
-		}
-		let parsedResponse: unknown;
-		try {
-			parsedResponse = JSON.parse(originalBody);
-		} catch (err) {
-			await failWith(`body não é JSON válido: ${(err as Error).message}`);
-			return;
-		}
-		try {
-			const reply = await runAdvancedTransformInOffscreen(script, parsedResponse);
-			if (!reply.ok) {
-				await failWith(reply.error ?? 'erro desconhecido no sandbox advanced');
-				return;
-			}
-			transformedBody = JSON.stringify(reply.output);
-		} catch (err) {
-			await failWith(`offscreen indisponível: ${getErrorMessage(err)}`);
-			return;
-		}
-	} else {
-		const result = applyTransformToBody(action, originalBody);
-		if (!result.ok) {
-			await failWith(result.error);
-			return;
-		}
-		transformedBody = result.body;
-	}
-
-	const responseHeaderArray = headersRecordToArray(baseResponse.headers);
-	// Phase 7: diff entre body original e body pós-transform → responseModified.
-	const responseModified: ResponseModificationSnapshot | undefined =
-		originalBody !== transformedBody ? { body: transformedBody } : undefined;
-	const fulfilledResponse: InterceptedResponse = {
-		...baseResponse,
-		body: transformedBody,
-		response: {
-			...(baseResponse.response ?? { headers: baseResponse.headers }),
-			body: transformedBody,
-		},
-		isTransformed: true,
-		appliedTypes: ['transform'],
-		...(responseModified ? { responseModified } : {}),
-	};
-
-	try {
-		await sendDebuggerCommand('Fetch.fulfillRequest', {
-			requestId,
-			responseCode: baseResponse.status,
-			responsePhrase: baseResponse.statusText,
-			responseHeaders: responseHeaderArray,
-			body: encodeBodyToBase64(transformedBody),
-		});
-		// TODO(session): transform requests não emitem NetworkEvent ainda (follow-up).
-		await persistRequest(requestId, fulfilledResponse);
-		console.log(`Transform aplicado com sucesso para ${requestId}`);
-	} catch (error) {
-		const captureError = `Transform: falha ao devolver resposta modificada: ${getErrorMessage(error)}`;
-		console.error(captureError, error);
-		await persistRequest(requestId, {
-			...baseResponse,
-			captureError,
-			appliedTypes: ['transform'],
-		});
-		try {
-			await sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Failed' });
-		} catch (failError) {
-			console.error('Erro ao falhar requisição após falha de fulfill no transform:', failError);
-		}
-	}
 }
 
 // Handle debugger detached event
@@ -3747,6 +3778,12 @@ chrome.debugger.onDetach.addListener((debuggeeId: chrome.debugger.Debuggee, reas
 	// passa pelo stopDebugging: precisamos encerrar a gravação e limpar o
 	// estado local aqui para não deixar sessão zumbi/Maps órfãos.
 	const cleanup = (async () => {
+		for (const requestId of new Set([
+			...Object.keys(pendingResponses),
+			...pendingInterceptions.keys(),
+		])) {
+			await patchRequest(requestId, pendingUpdatesOnStop(requestId));
+		}
 		try {
 			await stopRecordingForTab(tabId);
 		} catch (err) {
@@ -3765,4 +3802,4 @@ export const _testStartDebugging = startDebugging;
 export const _testStopDebugging = stopDebugging;
 export const _testPersistRequest = persistRequest;
 export const _testPatchRequest = patchRequest;
-export const _testPendingRequestModifiedSize = () => pendingRequestModified.size;
+export const _testPendingRequestModifiedSize = () => requestStageEffects.size;

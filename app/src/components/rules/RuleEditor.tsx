@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils';
 import { createTemplateRule } from '@/domain/ruleTemplates';
 import type { RuleTemplateId } from '@/domain/ruleTemplates';
 import { filterActionsForStage } from '@/domain/actionDefaults';
+import { DEFAULT_STAGE_BY_TYPE } from '@/domain/quickMock';
 import type { Action, Matcher, Rule, RuleDraft, RuleStage } from '@/types/rules';
 import { isActionValidForStage } from '@/types/rules';
 import {
@@ -62,6 +63,8 @@ interface RuleEditorProps {
 	 * fixo.
 	 */
 	samplePayload?: string;
+	/** Aviso sobre o rascunho inicial, visível em todos os passos. */
+	notice?: string;
 }
 
 type EditorView = 'welcome' | 'editor';
@@ -152,6 +155,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	initialDraft,
 	headerMatcherSource,
 	samplePayload,
+	notice,
 }) => {
 	const { t } = useTranslation(['ruleEditor', 'rules', 'common']);
 	const STEPS = skipTypeStep ? STEPS_WITHOUT_TYPE : FULL_STEPS;
@@ -163,7 +167,10 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	// continua usando o tipo da PRIMEIRA action como indicador visual, mas o
 	// chain editor no step Ação pode adicionar/reordenar/remover actions.
 	const [actions, setActions] = useState<Action[]>(rule?.actions ?? [DEFAULT_ACTION]);
-	const [stage, setStage] = useState<RuleStage>(rule?.stage ?? 'response');
+	const [stage, setStage] = useState<RuleStage>(rule?.stage ?? DEFAULT_STAGE_BY_TYPE.mock);
+	// Estágio escolhido no seletor: a troca de tipo só volta ao padrão do tipo
+	// enquanto a pessoa não tiver escolhido um estágio explicitamente.
+	const [stageChosen, setStageChosen] = useState(false);
 	const [enabled, setEnabled] = useState(rule?.enabled !== false);
 	const [step, setStep] = useState<WizardStep>(skipTypeStep ? 'matcher' : 'type');
 	const [maxStepIndexReached, setMaxStepIndexReached] = useState(0);
@@ -172,9 +179,10 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	const [isSaving, setIsSaving] = useState(false);
 	const initSessionRef = useRef(false);
 
-	// `action` (singular) representa a primeira action habilitada e válida ou,
-	// em fallback, a primeira posição. Usado por type cards, summary e diff.
-	const action: Action = actions[0] ?? DEFAULT_ACTION;
+	// `action` (singular) é a primeira posição da chain, usada por type cards,
+	// summary e diff. Ausente quando todas foram removidas: a validação exige
+	// ao menos uma antes de salvar.
+	const action: Action | undefined = actions[0];
 	const setAction = (next: Action) => {
 		setActions((prev) => {
 			if (prev.length === 0) return [next];
@@ -210,6 +218,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 		}
 		if (initSessionRef.current) return;
 		initSessionRef.current = true;
+		setStageChosen(false);
 
 		if (mode === 'edit' && rule) {
 			setName(rule.name);
@@ -259,7 +268,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 			setName(t('defaultName'));
 			setMatchers(DEFAULT_MATCHERS);
 			setActions([DEFAULT_ACTION]);
-			setStage('response');
+			setStage(DEFAULT_STAGE_BY_TYPE.mock);
 			setEnabled(true);
 			setView(skipTypeStep ? 'editor' : 'welcome');
 			setCameFromWelcome(false);
@@ -275,6 +284,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 		setMatchers(draft.matchers);
 		setActions(draft.actions);
 		setStage(draft.stage);
+		setStageChosen(false);
 		setEnabled(draft.enabled);
 		setStep('type');
 		setMaxStepIndexReached(0);
@@ -301,7 +311,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 		beginEditingFromDraft({
 			name: t('defaultName'),
 			enabled: true,
-			stage: 'response',
+			stage: DEFAULT_STAGE_BY_TYPE.mock,
 			matchers: DEFAULT_MATCHERS,
 			actions: [DEFAULT_ACTION],
 		});
@@ -352,8 +362,15 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 				});
 			}
 		}
+		if (actions.length === 0) {
+			errors.push({
+				id: 'action-missing',
+				message: t('validation.actionMissing'),
+				step: 'action',
+			});
+		}
 		return errors;
-	}, [name, matchers, skipTypeStep, t]);
+	}, [name, matchers, actions, skipTypeStep, t]);
 
 	const hasErrors = validationErrors.length > 0;
 
@@ -414,15 +431,16 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 
 	// Type step: substitui (apenas) a primeira action pelo template do tipo
 	// selecionado. Demais actions da chain permanecem (filtradas pelo stage).
-	// Se o tipo escolhido só é válido no stage oposto, alinhamos o stage
-	// automaticamente — ex.: requestDelay só roda em Request stage.
+	// O stage acompanha o padrão do tipo (mock → Request, para não chamar o
+	// servidor). Um stage escolhido no seletor é mantido enquanto o tipo for
+	// válido nele — ex.: requestDelay só roda em Request stage.
 	const handleSelectType = (target: LegacyEditableType) => {
 		if (mode === 'edit') return;
-		if (action.type === target) return;
+		if (action?.type === target) return;
 		const newAction = createDefaultActionForType(target);
-		const validInCurrent = isActionValidForStage(newAction.type, stage);
-		if (!validInCurrent) {
-			const newStage: RuleStage = stage === 'request' ? 'response' : 'request';
+		const keepsStage = stageChosen && isActionValidForStage(newAction.type, stage);
+		const newStage = keepsStage ? stage : DEFAULT_STAGE_BY_TYPE[target];
+		if (newStage !== stage) {
 			const surviving = filterActionsForStage(actions, newStage);
 			const others = surviving.length > 0 ? surviving.slice(1) : [];
 			setStage(newStage);
@@ -439,6 +457,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 		const surviving = filterActionsForStage(actions, next);
 		const seeded = surviving.length > 0 ? surviving : [defaultFirstActionForStage(next)];
 		setStage(next);
+		setStageChosen(true);
 		setActions(seeded);
 	};
 
@@ -498,7 +517,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 					<div className="grid gap-3 sm:grid-cols-2">
 						{ACTION_TYPE_ORDER.map((type) => {
 							const v = getActionVisuals(createDefaultActionForType(type));
-							const isSelected = action.type === type;
+							const isSelected = action?.type === type;
 							const disabled = isLocked && !isSelected;
 							return (
 								<button
@@ -551,7 +570,9 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 											)}
 										</div>
 										<p className="mt-1 text-sm text-muted-foreground">
-											{t(`typeDescriptions.${type}`)}
+											{type === 'mock' && isSelected && stage === 'response'
+												? t('typeDescriptions.mockAfterResponse')
+												: t(`typeDescriptions.${type}`)}
 										</p>
 									</div>
 								</button>
@@ -597,6 +618,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 				<HeaderMatcherSelector
 					headers={headerMatcherSource}
 					matchers={matchers}
+					stage={stage}
 					onChange={setMatchers}
 				/>
 			)}
@@ -887,6 +909,19 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 						<PresetWelcome onSelectBlank={startBlank} onSelectPreset={applyTemplateDraft} />
 					) : (
 						<>
+							{notice && (
+								<div
+									className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
+									role="status"
+									data-testid="rule-wizard-notice"
+								>
+									<LucideIcon
+										name="alert-triangle"
+										className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+									/>
+									{notice}
+								</div>
+							)}
 							<nav
 								aria-label={t('steps.navAriaLabel')}
 								className="flex items-center justify-between gap-2 border-y py-1.5"

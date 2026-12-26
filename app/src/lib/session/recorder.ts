@@ -9,6 +9,7 @@ import type {
 	DetectionPhase,
 	PageDetection,
 	Recommendation,
+	RedactionConfig,
 	RrwebEvent,
 	Session,
 	SessionEvent,
@@ -202,6 +203,9 @@ async function autoStop(
 
 export const recorder = {
 	async startSession(args: StartArgs): Promise<string> {
+		// O resumo guarda chaves de header e contagens, nunca os padrões escritos pela
+		// pessoa: ele viaja no arquivo exportado.
+		const redaction = toRedactionApplied(await getPrivacyConfig());
 		// Defesa em profundidade: também checa cache in-memory antes do IDB.
 		// Cobre janela em que sessão recém-criada ainda não foi flushed mas já
 		// existe (raro, gated por click do usuário, mas evita race em paths
@@ -249,6 +253,7 @@ export const recorder = {
 			},
 			detectionPhases: [bootstrap],
 			events: [],
+			captureRedaction: [redaction],
 		};
 		await sessionStore.put(session);
 		sessionCache.set(session.id, session);
@@ -266,15 +271,6 @@ export const recorder = {
 			// clicou em "Parar gravação"). Não-encontrada continua erro.
 			if (s.endedAt !== null) return;
 			s.endedAt = Date.now();
-			// Phase 6: snapshot do que foi (potencialmente) redigido nesta sessão.
-			// Usamos toRedactionApplied para evitar vazar regex específicas — só
-			// preservamos chaves de header e contagem de regex.
-			try {
-				const cfg = await getPrivacyConfig();
-				s.redactionApplied = toRedactionApplied(cfg);
-			} catch (err) {
-				console.warn('[session] stopSession: falha ao ler privacyConfig:', err);
-			}
 			// Put síncrono final é a última oportunidade de persistir — cache descartado
 			// depois pra próximos reads sempre lerem do IDB (evita stale).
 			try {
@@ -285,6 +281,32 @@ export const recorder = {
 			}
 			runtime.delete(id);
 			sessionCache.delete(id);
+		});
+	},
+
+	/** Registra que a redação mudou no meio da gravação. */
+	addRedactionChange(sessionId: string, config: RedactionConfig): Promise<void> {
+		return serializeBySessionId(sessionId, async () => {
+			const s = await getCachedOrLoad(sessionId);
+			// Sem o registro inicial (sessão iniciada por versão anterior), acrescentar
+			// só a mudança faria parecer que ela valeu desde o começo.
+			if (!s || s.endedAt !== null || !s.captureRedaction) return;
+			s.captureRedaction.push(toRedactionApplied(config));
+			scheduleFlush(sessionId);
+		});
+	},
+
+	/**
+	 * Exclui a sessão, mesmo em gravação. Passa pela fila de mutações e descarta o
+	 * cache e os flushes agendados: sem isso, o próximo flush gravaria de volta a
+	 * sessão excluída. Eventos posteriores são recusados como sessão inexistente.
+	 */
+	deleteSession(id: string): Promise<void> {
+		return serializeBySessionId(id, async () => {
+			await sessionStore.delete(id);
+			cancelScheduledFlush(id);
+			sessionCache.delete(id);
+			runtime.delete(id);
 		});
 	},
 

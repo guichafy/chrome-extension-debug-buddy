@@ -60,4 +60,20 @@ describe('redactConsoleArgs', () => {
 		});
 		expect(out[0].description).toBe('password: hunter2');
 	});
+
+	it('redige o valor mesmo quando ele começa com ":" ou "="', () => {
+		const out = redactConsoleArgs(
+			[arg('password=:hunter2'), arg('token == hunter2')],
+			DEFAULT_REDACTION_CONFIG,
+		);
+		for (const { description } of out) expect(description).not.toContain('hunter2');
+	});
+
+	it('preserva a chave e não confunde timestamp com cartão', () => {
+		const out = redactConsoleArgs(
+			[arg('password: hunter2 em 1700000000000')],
+			DEFAULT_REDACTION_CONFIG,
+		);
+		expect(out[0].description).toBe('password: [REDACTED] em 1700000000000');
+	});
 });

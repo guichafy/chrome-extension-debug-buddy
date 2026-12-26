@@ -131,6 +131,7 @@ const commandCenter = {
 		createMock: 'Criar Mock',
 		viewPending: 'Ver pausadas',
 		ignoreAll: 'Ignorar todos',
+		gone: 'Esta request não está mais pausada: a página a encerrou ou ela já foi liberada.',
 		hotkeys: {
 			approve: 'Aprovar',
 			ignore: 'Ignorar',
@@ -229,9 +230,7 @@ const commandCenter = {
 		statusInvalid: 'Status code precisa ser um inteiro entre 100 e 599.',
 		reservedHeaders:
 			'Headers controlados pelo Chrome detectados ({{headers}}). O navegador pode sobrescrever esses valores.',
-		approveFailed: 'Falha ao aprovar — ver console do background pra detalhes.',
 		applyFailed: 'Falha ao aplicar edição.',
-		cancelFailed: 'Falha ao cancelar — ver console do background pra detalhes.',
 		cancelFailRequest: 'Cancelar (failRequest)',
 		approveUnmodified: 'Aprovar sem modificações',
 		applying: 'Aplicando…',

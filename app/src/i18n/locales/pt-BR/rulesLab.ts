@@ -103,6 +103,7 @@ const rulesLab = {
 		confirm: 'Confirmar import',
 		error: 'Erro ao importar: {{error}}',
 		invalidJson: 'JSON inválido',
+		saveFailed: 'falha ao gravar as regras em chrome.storage.local.',
 		dismiss: 'fechar',
 	},
 };

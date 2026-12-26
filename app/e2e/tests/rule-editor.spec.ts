@@ -12,7 +12,7 @@ test('reabrir a confirmação de descarte mantém os botões e a página clicáv
 		await create.click();
 		await page.getByTestId('preset-blank').click();
 		await page.getByTestId('rule-wizard-stage-trigger').click();
-		await page.getByTestId('rule-wizard-stage-option-request').click();
+		await page.getByTestId('rule-wizard-stage-option-response').click();
 
 		const cancel = page.getByRole('button', { name: 'Cancelar' });
 		await cancel.click();

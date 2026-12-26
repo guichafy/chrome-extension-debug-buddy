@@ -15,6 +15,11 @@ const rules: Translation<typeof source> = {
 		responseModify: 'Modify res',
 		block: 'Block',
 	},
+	invalidAction: {
+		label: 'Invalid',
+		missing: 'No action — this rule does nothing',
+		unknownType: 'Unknown action type: {{type}}',
+	},
 	summary: {
 		mock: 'Mock {{status}}{{phrase}}',
 		delay: 'Delay {{ms}}ms',
@@ -114,6 +119,14 @@ const rules: Translation<typeof source> = {
 		methodMissing: 'Cannot create a rule without the original HTTP method.',
 		unsupportedType: "Quick Mock does not support the '{{type}}' action type.",
 		headerValueMissing: 'Header "{{name}}" was selected but has no captured value.',
+		binaryBody: 'This response body is binary and cannot become a text mock.',
+		headerValueRedacted:
+			'The value of header "{{name}}" was hidden by the privacy settings and cannot be a condition.',
+		redactedBody:
+			'The captured body has values hidden by the privacy settings: replace each {{placeholder}} before using the mock.',
+		noResponseYet:
+			'This request has no response yet: set the status, headers and body of the mock.',
+		redactedHeaders: 'Headers left out because their value was hidden: {{names}}.',
 	},
 	importValidation: {
 		ruleNotObject: 'rule is not an object',
@@ -130,8 +143,6 @@ const rules: Translation<typeof source> = {
 		actionInvalidForStage: "action '{{type}}' is not valid in stage '{{stage}}'",
 		tooManyTerminals: 'chain with {{total}} terminal actions (max 1)',
 		terminalNotLast: 'terminal action must be the last one in the chain',
-		responseChainUnsupported:
-			'chain with 2+ actions in stage=response is not supported yet (the Response stage runs on the single-action engine; pending migration to executeChain)',
 		fileNotObject: 'file is not a JSON object',
 		unsupportedSchema: 'schemaVersion {{version}} not supported (expected {{expected}})',
 		rulesNotArray: 'rules must be an array',

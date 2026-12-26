@@ -1,4 +1,5 @@
 import { i18n } from '@/i18n/instance';
+import { REDACTION_PLACEHOLDER } from '@/lib/session/privacy/defaults';
 import type { InterceptedResponse } from '@/types/intercepted';
 import type {
 	Action,
@@ -22,7 +23,12 @@ export interface BuildRuleDraftOptions {
 	includeQueryString: boolean;
 }
 
-export type QuickMockErrorCode = 'method_missing' | 'capture_error' | 'header_value_missing';
+export type QuickMockErrorCode =
+	| 'method_missing'
+	| 'capture_error'
+	| 'header_value_missing'
+	| 'header_value_redacted'
+	| 'binary_body';
 
 export interface QuickMockError {
 	code: QuickMockErrorCode;
@@ -30,7 +36,7 @@ export interface QuickMockError {
 }
 
 export type BuildRuleDraftResult =
-	{ ok: true; draft: RuleDraft } | { ok: false; error: QuickMockError };
+	{ ok: true; draft: RuleDraft; notice?: string } | { ok: false; error: QuickMockError };
 
 // Subset de ActionType que o Quick Mock oferece como ponto de partida ao
 // transformar uma request real em regra. Não inclui `requestModify`/
@@ -39,13 +45,13 @@ export type QuickMockActionType = 'mock' | 'breakpoint' | 'transform' | 'request
 
 // Prefixo do nome da regra gerada = rótulo do tipo (rules:actionTypes.<tipo>).
 
-// Stage natural de cada tipo no fluxo Quick Mock. Mock substitui a resposta
-// (Response stage é o uso mais comum a partir de uma request capturada — o
-// usuário viu o body real e quer reusar como mock). Transform precisa do
-// body real (Response). Breakpoint pós-rede também faz sentido como default
-// quando o usuário pega uma request existente. RequestDelay é o único pré-rede.
-const STAGE_BY_TYPE: Record<QuickMockActionType, RuleStage> = {
-	mock: 'response',
+// Stage padrão de cada tipo, usado pelo Quick Mock e pelo wizard. Mock roda no
+// Request stage: promete não chamar o servidor, e no Response stage um POST
+// mockado seria executado de verdade. Transform precisa do body real
+// (Response). Breakpoint pós-rede também faz sentido como default quando o
+// usuário pega uma request existente.
+export const DEFAULT_STAGE_BY_TYPE: Readonly<Record<QuickMockActionType, RuleStage>> = {
+	mock: 'request',
 	breakpoint: 'response',
 	transform: 'response',
 	requestDelay: 'request',
@@ -66,8 +72,38 @@ function getResponseBody(req: InterceptedResponse): string | undefined {
 	return req.body;
 }
 
+// O histórico guarda a resposta já redigida: o valor real não existe mais. Um
+// header ocultado fica fora do mock — enviá-lo gravaria `[REDACTED]` como cookie
+// ou token na página. No corpo ele permanece visível, para ser preenchido.
+function isRedacted(value: string): boolean {
+	return value.includes(REDACTION_PLACEHOLDER);
+}
+
+function describeRedaction(request: InterceptedResponse): string | undefined {
+	const headers = Object.entries(getResponseHeaders(request))
+		.filter(([, value]) => isRedacted(value))
+		.map(([name]) => name);
+	const notices: string[] = [];
+	if (isRedacted(getResponseBody(request) ?? '')) {
+		notices.push(i18n.t('rules:quickMock.redactedBody', { placeholder: REDACTION_PLACEHOLDER }));
+	}
+	if (headers.length > 0) {
+		notices.push(i18n.t('rules:quickMock.redactedHeaders', { names: headers.join(', ') }));
+	}
+	return notices.length > 0 ? notices.join(' ') : undefined;
+}
+
+// Request pausada antes do envio: ainda não há resposta para copiar.
+function hasNoResponse(request: InterceptedResponse): boolean {
+	return request.status === 0;
+}
+
 function buildMockAction(request: InterceptedResponse): MockAction {
-	const responseHeaders = getResponseHeaders(request);
+	// 200 é só o ponto de partida do editor; `notice` avisa que nada foi capturado.
+	if (hasNoResponse(request)) return { type: 'mock', enabled: true, status: 200, headers: {} };
+	const responseHeaders = Object.fromEntries(
+		Object.entries(getResponseHeaders(request)).filter(([, value]) => !isRedacted(value)),
+	);
 	const responseBody = getResponseBody(request);
 	return {
 		type: 'mock',
@@ -149,6 +185,15 @@ export function buildRuleDraftFromRequest(
 				},
 			};
 		}
+		if (isRedacted(selection.value)) {
+			return {
+				ok: false,
+				error: {
+					code: 'header_value_redacted',
+					message: i18n.t('rules:quickMock.headerValueRedacted', { name: selection.name }),
+				},
+			};
+		}
 		const headerMatcher: HeaderMatcher = {
 			type: 'header',
 			enabled: true,
@@ -159,8 +204,24 @@ export function buildRuleDraftFromRequest(
 		matchers.push(headerMatcher);
 	}
 
+	// O corpo do mock é texto; copiar bytes brutos geraria um arquivo corrompido.
+	if (
+		options.type === 'mock' &&
+		request.bodyEncoding === 'binary' &&
+		getResponseBody(request) !== undefined
+	) {
+		return {
+			ok: false,
+			error: { code: 'binary_body', message: i18n.t('rules:quickMock.binaryBody') },
+		};
+	}
+
 	const action = buildActionForType(options.type, request);
-	const stage = STAGE_BY_TYPE[options.type];
+	// Header de resposta só existe depois da rede: um mock que depende dele
+	// precisa rodar no Response stage para poder casar.
+	const needsResponse = options.headerMatchers.some((h) => h.headerType === 'response');
+	const stage =
+		options.type === 'mock' && needsResponse ? 'response' : DEFAULT_STAGE_BY_TYPE[options.type];
 
 	const draft: RuleDraft = {
 		name: i18n.t('rules:quickMock.ruleName', {
@@ -173,5 +234,8 @@ export function buildRuleDraftFromRequest(
 		actions: [action],
 	};
 
-	return { ok: true, draft };
+	const describeMockSource = () =>
+		hasNoResponse(request) ? i18n.t('rules:quickMock.noResponseYet') : describeRedaction(request);
+	const notice = options.type === 'mock' ? describeMockSource() : undefined;
+	return { ok: true, draft, ...(notice ? { notice } : {}) };
 }

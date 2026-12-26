@@ -14,6 +14,11 @@ const rules = {
 		responseModify: 'Modify res',
 		block: 'Block',
 	},
+	invalidAction: {
+		label: 'Inválida',
+		missing: 'Sem ação — esta regra não faz nada',
+		unknownType: 'Tipo de ação desconhecido: {{type}}',
+	},
 	summary: {
 		mock: 'Mock {{status}}{{phrase}}',
 		delay: 'Atrasar {{ms}}ms',
@@ -113,6 +118,14 @@ const rules = {
 		methodMissing: 'Não é possível criar regra sem o método HTTP original.',
 		unsupportedType: "Quick Mock não suporta o tipo de ação '{{type}}'.",
 		headerValueMissing: 'Header "{{name}}" foi marcado mas não tem valor capturado.',
+		binaryBody: 'O corpo desta resposta é binário e não pode virar mock de texto.',
+		headerValueRedacted:
+			'O valor do header "{{name}}" foi ocultado pela privacidade e não serve como condição.',
+		redactedBody:
+			'O corpo capturado tem valores ocultados pela privacidade: troque cada {{placeholder}} por um valor antes de usar o mock.',
+		noResponseYet:
+			'Esta request ainda não teve resposta: defina o status, os headers e o corpo do mock.',
+		redactedHeaders: 'Headers deixados de fora porque o valor foi ocultado: {{names}}.',
 	},
 	importValidation: {
 		ruleNotObject: 'regra não é objeto',
@@ -129,8 +142,6 @@ const rules = {
 		actionInvalidForStage: "action '{{type}}' não é válida em stage '{{stage}}'",
 		tooManyTerminals: 'chain com {{total}} actions terminais (máx 1)',
 		terminalNotLast: 'action terminal precisa ser a última da chain',
-		responseChainUnsupported:
-			'chain com 2+ actions em stage=response ainda não é suportada (Response stage roda no engine single-action; aguardando migração para executeChain)',
 		fileNotObject: 'arquivo não é objeto JSON',
 		unsupportedSchema: 'schemaVersion {{version}} não suportado (esperado {{expected}})',
 		rulesNotArray: 'rules deve ser um array',

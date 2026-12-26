@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import type { Rule } from '@/types/rules';
 import RuleEditor from '../RuleEditor';
@@ -39,12 +40,39 @@ describe('RuleEditor — dropdown de stage', () => {
 		expect(screen.getByTestId('rule-wizard-stage-locked')).toBeInTheDocument();
 	});
 
-	test('em mode=create dropdown começa em Response (default histórico)', () => {
+	test('em mode=create dropdown começa em Request (mock não chama o servidor)', () => {
 		render(<RuleEditor open mode="create" onOpenChange={vi.fn()} onSave={vi.fn()} />);
 		fireEvent.click(screen.getByTestId('preset-blank'));
 		const trigger = screen.getByTestId('rule-wizard-stage-trigger');
-		expect(trigger).toHaveTextContent(/Response/);
+		expect(trigger).toHaveTextContent(/Request/);
 		expect(trigger).not.toBeDisabled();
+	});
+
+	test('o stage acompanha o padrão do tipo escolhido e volta a Request no mock', () => {
+		render(<RuleEditor open mode="create" onOpenChange={vi.fn()} onSave={vi.fn()} />);
+		fireEvent.click(screen.getByTestId('preset-blank'));
+		const trigger = screen.getByTestId('rule-wizard-stage-trigger');
+		fireEvent.click(screen.getByTestId('rule-wizard-type-card-breakpoint'));
+		expect(trigger).toHaveTextContent(/Response/);
+		fireEvent.click(screen.getByTestId('rule-wizard-type-card-transform'));
+		expect(trigger).toHaveTextContent(/Response/);
+		fireEvent.click(screen.getByTestId('rule-wizard-type-card-mock'));
+		expect(trigger).toHaveTextContent(/Request/);
+	});
+
+	test('um stage escolhido no seletor é mantido ao trocar para um tipo válido nele', async () => {
+		const user = userEvent.setup();
+		render(<RuleEditor open mode="create" onOpenChange={vi.fn()} onSave={vi.fn()} />);
+		await user.click(screen.getByTestId('preset-blank'));
+		const trigger = screen.getByTestId('rule-wizard-stage-trigger');
+		await user.click(trigger);
+		await user.click(await screen.findByTestId('rule-wizard-stage-option-response'));
+		await user.click(screen.getByTestId('rule-wizard-type-card-breakpoint'));
+		await user.click(screen.getByTestId('rule-wizard-type-card-mock'));
+		expect(trigger).toHaveTextContent(/Response/);
+		expect(screen.getByTestId('rule-wizard-type-card-mock')).toHaveTextContent(
+			/Chama o servidor e descarta a resposta dele/,
+		);
 	});
 
 	test('fechar após usar o seletor de stage não libera cliques atrás do próximo editor', () => {
@@ -56,7 +84,7 @@ describe('RuleEditor — dropdown de stage', () => {
 			);
 			fireEvent.click(screen.getByTestId('preset-blank'));
 			fireEvent.click(screen.getByTestId('rule-wizard-stage-trigger'));
-			fireEvent.click(screen.getByTestId('rule-wizard-stage-option-response'));
+			fireEvent.click(screen.getByTestId('rule-wizard-stage-option-request'));
 			fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
 			expect(onOpenChange).toHaveBeenCalledWith(false);
 			first.unmount();
@@ -256,5 +284,22 @@ describe('RuleEditor — chain integration', () => {
 		);
 		fireEvent.click(screen.getByTestId('rule-wizard-step-action'));
 		expect(screen.getByTestId('action-chain-terminal-badge-0')).toBeInTheDocument();
+	});
+});
+
+describe('RuleEditor — regra sem ação', () => {
+	test('remover a última ação bloqueia o salvamento e leva ao passo Ação', () => {
+		const onSave = vi.fn().mockResolvedValue(true);
+		render(
+			<RuleEditor open mode="edit" rule={requestRule} onOpenChange={vi.fn()} onSave={onSave} />,
+		);
+		fireEvent.click(screen.getByTestId('rule-wizard-step-action'));
+		fireEvent.click(screen.getByTestId('action-chain-remove-0'));
+		fireEvent.click(screen.getByTestId('rule-wizard-step-review'));
+
+		expect(screen.queryByTestId('rule-wizard-ready')).not.toBeInTheDocument();
+		fireEvent.click(screen.getByTestId('rule-wizard-error-action-missing'));
+		expect(screen.getByTestId('action-chain-empty')).toBeInTheDocument();
+		expect(onSave).not.toHaveBeenCalled();
 	});
 });

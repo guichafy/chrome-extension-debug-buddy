@@ -66,4 +66,31 @@ describe('tryCoalesceConsole', () => {
 		const next = ce();
 		expect(tryCoalesceConsole(prev, next).coalesced).toBe(false);
 	});
+
+	const withPreview = (
+		value: string,
+		overflow = false,
+		type = 'number',
+	): Extract<SessionEvent, { type: 'console' }>['args'] => [
+		{
+			type: 'object',
+			description: 'Object',
+			preview: { properties: [{ name: 'step', type, value }], overflow },
+		},
+	];
+
+	it('coalesce objetos com o mesmo conteúdo e não os de conteúdo diferente', () => {
+		const prev = ce({ args: withPreview('1') });
+		expect(tryCoalesceConsole(prev, ce({ args: withPreview('1') })).coalesced).toBe(true);
+		expect(tryCoalesceConsole(prev, ce({ args: withPreview('2') })).coalesced).toBe(false);
+	});
+
+	it.each([
+		['com propriedades omitidas', withPreview('1', true)],
+		['com objeto aninhado', withPreview('Object', false, 'object')],
+		['com string abreviada', withPreview('começo…fim', false, 'string')],
+		['sem preview', [{ type: 'object' as const, description: 'Object' }]],
+	])('não coalesce objeto %s, cujo conteúdo pode diferir', (_, args) => {
+		expect(tryCoalesceConsole(ce({ args }), ce({ args })).coalesced).toBe(false);
+	});
 });

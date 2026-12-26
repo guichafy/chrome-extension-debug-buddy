@@ -5,49 +5,13 @@ import { getHeaderValue } from './http';
 export interface RequestMatchInput {
 	url: string;
 	method: string;
+	/** Headers da request. */
 	headers: Record<string, string>;
+	/** Só existe no Response stage. */
+	responseHeaders?: Record<string, string>;
+	/** `postData` no Request stage; corpo da resposta no Response stage. */
 	body?: string;
 }
-
-// Forma "head" mantida para Phase 1/2 (compat layer). Phase 3 vai migrar todos
-// os call-sites do background para o pipeline baseado em `findMatchingRulesChain`
-// e este tipo deixa de existir.
-export type MatchedRuleAction =
-	| {
-			type: 'mock';
-			rule: Rule;
-			action: Extract<Action, { type: 'mock' }>;
-	  }
-	| {
-			type: 'breakpoint';
-			rule: Rule;
-			action: Extract<Action, { type: 'breakpoint' }>;
-	  }
-	| {
-			type: 'transform';
-			rule: Rule;
-			action: Extract<Action, { type: 'transform' }>;
-	  }
-	| {
-			type: 'requestDelay';
-			rule: Rule;
-			action: Extract<Action, { type: 'requestDelay' }>;
-	  }
-	| {
-			type: 'requestModify';
-			rule: Rule;
-			action: Extract<Action, { type: 'requestModify' }>;
-	  }
-	| {
-			type: 'responseModify';
-			rule: Rule;
-			action: Extract<Action, { type: 'responseModify' }>;
-	  }
-	| {
-			type: 'block';
-			rule: Rule;
-			action: Extract<Action, { type: 'block' }>;
-	  };
 
 // Resultado de `findMatchingRulesChain`: lista ordenada (na ordem do array
 // `rules`) das regras que casaram o input no stage em questão. Cada item
@@ -78,12 +42,8 @@ function methodMatcherCasaInput(matcherMethod: string | string[], inputMethod: s
 	return matcherMethod === 'ANY' || matcherMethod === inputMethod;
 }
 
-// Phase 2: matching stage-aware. Em stage='request' o matcher `header` só
-// avalia `headerType='request'` (response headers ainda não chegaram); em
-// stage='response' ambos `request` e `response` são avaliáveis (a engine
-// passa o conjunto correto via `input.headers`). Matcher `body` casa contra
-// `input.body` — o caller injeta o body correto do estágio (postData em
-// request, response body em response).
+// Matching stage-aware. Dado ausente nunca casa: um matcher que não pôde ser
+// verificado não autoriza a regra a agir sobre a request.
 function singleMatcherMatches(
 	matcher: Matcher,
 	input: RequestMatchInput,
@@ -112,16 +72,20 @@ function singleMatcherMatches(
 
 		case 'header':
 			if (!matcher.name || !matcher.value || !matcher.headerType) return false;
-			// Em stage='request' não há response headers ainda — qualquer matcher
-			// que mira em headerType='response' falha (não casa). Em stage='response'
-			// o engine recebe `input.headers` já mesclado/contextualizado pelo
-			// caller (Phase 3 garante). Tratamento simétrico para 'request'.
-			if (matcher.headerType === 'response' && stage !== 'response') return false;
+			if (matcher.headerType === 'response') {
+				return (
+					input.responseHeaders !== undefined &&
+					getHeaderValue(input.responseHeaders, matcher.name) === matcher.value
+				);
+			}
 			return getHeaderValue(input.headers, matcher.name) === matcher.value;
 
 		case 'body':
 			if (!matcher.pattern) return false;
-			if (input.body === undefined) return true;
+			if (input.body === undefined) return false;
+			if (matcher.contentType && !contentTypeMatches(matcher.contentType, input, stage)) {
+				return false;
+			}
 			if (!matcher.isRegex) return input.body.includes(matcher.pattern);
 			try {
 				return new RegExp(matcher.pattern).test(input.body);
@@ -133,6 +97,23 @@ function singleMatcherMatches(
 		default:
 			return false;
 	}
+}
+
+// Content-Type de quem carrega o corpo avaliado: a request ou a resposta.
+function contentTypeMatches(expected: string, input: RequestMatchInput, stage: RuleStage): boolean {
+	const headers = stage === 'response' ? input.responseHeaders : input.headers;
+	const actual = headers && getHeaderValue(headers, 'content-type');
+	return actual?.toLowerCase().includes(expected.trim().toLowerCase()) ?? false;
+}
+
+/** Alguma regra ativa deste stage depende do corpo para decidir se casa? */
+export function rulesNeedBody(rules: Rule[], stage: RuleStage): boolean {
+	return rules.some(
+		(rule) =>
+			rule.enabled &&
+			rule.stage === stage &&
+			rule.matchers.some((matcher) => matcher.enabled && matcher.type === 'body'),
+	);
 }
 
 function matcherMatches(rule: Rule, input: RequestMatchInput, stage: RuleStage): boolean {
@@ -171,7 +152,14 @@ export function validateMatchersForStage(
 // partir do `outcome` (i18n) — este módulo também roda no service worker e
 // não carrega catálogo de idioma.
 export type MatcherCheckOutcome =
-	'disabled' | 'emptyPattern' | 'noMethodSelected' | 'match' | 'noMatch';
+	| 'disabled'
+	| 'emptyPattern'
+	| 'noMethodSelected'
+	| 'match'
+	| 'noMatch'
+	// O preview não tem headers nem corpo de exemplo: o matcher só é verificado
+	// contra o tráfego real.
+	| 'notEvaluated';
 
 export interface MatcherCheck {
 	matcher: Matcher;
@@ -184,17 +172,32 @@ export interface MatchersExplanation {
 	checks: MatcherCheck[];
 }
 
+// Amostra digitada no preview: só URL e método são conhecidos com certeza.
+export type MatcherSample = Pick<RequestMatchInput, 'url' | 'method'> & Partial<RequestMatchInput>;
+
+function canEvaluate(matcher: Matcher, sample: MatcherSample): boolean {
+	if (matcher.type === 'body') return sample.body !== undefined;
+	if (matcher.type !== 'header') return true;
+	return (
+		(matcher.headerType === 'response' ? sample.responseHeaders : sample.headers) !== undefined
+	);
+}
+
 export function explainMatchers(
 	matchers: Matcher[],
-	input: RequestMatchInput,
+	sample: MatcherSample,
 	stage: RuleStage = 'response',
 ): MatchersExplanation {
 	if (matchers.length === 0) {
 		return { overall: false, checks: [] };
 	}
+	const input: RequestMatchInput = { headers: {}, ...sample };
 	const checks: MatcherCheck[] = matchers.map((matcher) => {
 		if (!matcher.enabled) {
 			return { matcher, pass: true, outcome: 'disabled' };
+		}
+		if (!canEvaluate(matcher, sample)) {
+			return { matcher, pass: true, outcome: 'notEvaluated' };
 		}
 		const pass = singleMatcherMatches(matcher, input, stage);
 		if (matcher.type === 'url' && matcher.pattern.length === 0) {
@@ -208,54 +211,12 @@ export function explainMatchers(
 		}
 		return { matcher, pass, outcome: pass ? 'match' : 'noMatch' };
 	});
-	const enabledChecks = checks.filter((c) => c.matcher.enabled);
-	const overall = enabledChecks.length > 0 && enabledChecks.every((c) => c.pass);
+	const evaluated = checks.filter((c) => c.matcher.enabled && c.outcome !== 'notEvaluated');
+	const overall = evaluated.length > 0 && evaluated.every((c) => c.pass);
 	return { overall, checks };
 }
 
-function buildMatchedFromHead(rule: Rule, head: Action): MatchedRuleAction {
-	switch (head.type) {
-		case 'mock':
-			return { type: 'mock', rule, action: head };
-		case 'breakpoint':
-			return { type: 'breakpoint', rule, action: head };
-		case 'transform':
-			return { type: 'transform', rule, action: head };
-		case 'requestDelay':
-			return { type: 'requestDelay', rule, action: head };
-		case 'requestModify':
-			return { type: 'requestModify', rule, action: head };
-		case 'responseModify':
-			return { type: 'responseModify', rule, action: head };
-		case 'block':
-			return { type: 'block', rule, action: head };
-	}
-}
-
-// Compat layer (Phase 1/2/3): retorna a primeira regra cuja matcher casa,
-// expondo a PRIMEIRA action habilitada como `MatchedRuleAction`. Quando o
-// caller passa `stage`, filtra `rule.stage === stage` — evita que regras
-// stage='request' contaminem o Response stage (e vice-versa) no Phase 3,
-// onde a integração pipeline/legacy ainda coexiste. Sem `stage`, mantém o
-// comportamento histórico (Phase 1/2) de iterar todas as regras.
-export function findMatchingRuleAction(
-	rules: Rule[],
-	input: RequestMatchInput,
-	stage?: RuleStage,
-): MatchedRuleAction | undefined {
-	for (const rule of rules) {
-		if (!rule.enabled) continue;
-		const ruleStage: RuleStage = rule.stage ?? 'response';
-		if (stage !== undefined && ruleStage !== stage) continue;
-		if (!matcherMatches(rule, input, ruleStage)) continue;
-		const head = rule.actions.find((a) => a.enabled);
-		if (!head) continue;
-		return buildMatchedFromHead(rule, head);
-	}
-	return undefined;
-}
-
-// Phase 2: novo entrypoint do matching. Itera as regras do storage na ordem
+// Entrypoint do matching. Itera as regras do storage na ordem
 // definida pelo usuário (drag-drop na UI = ordem no array), filtra:
 //   1. Regras com `enabled: false` são puladas.
 //   2. Regras de stage diferente são puladas.

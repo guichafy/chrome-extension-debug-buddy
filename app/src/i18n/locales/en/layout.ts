@@ -27,6 +27,7 @@ const layout: Translation<typeof source> = {
 		tabNoLongerAvailable: 'Tab is no longer available',
 		lastTab: 'Last tab: {{title}}',
 		clickToSelectNewTab: 'Click to select a new tab.',
+		stopToSwitchTab: 'Stop the analysis to switch tabs.',
 		startAnalysis: 'Start Analysis',
 		stopAnalysis: 'Stop Analysis',
 		liveInsights: 'Live Insights',
@@ -47,6 +48,13 @@ const layout: Translation<typeof source> = {
 		resources: '{{value}} resources',
 		resourcesTooltip:
 			'Sum of the decoded response bodies captured by the extension. Binary bodies or bodies above the cap are not counted (they become bodyUnavailableReason).',
+	},
+	actionError: {
+		dismiss: 'Dismiss message',
+		analysisActive:
+			'The analysis is running on another tab. Stop it before switching the target tab.',
+		selectTab: 'Could not select the tab: {{error}}',
+		releasePending: 'The paused request was not released: {{error}}',
 	},
 	dock: {
 		ignoreAllResult: '{{succeeded}} ignored successfully, {{failed}} failed:\n{{detail}}',

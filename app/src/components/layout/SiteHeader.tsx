@@ -46,6 +46,8 @@ export function SiteHeader({
 }: SiteHeaderProps) {
 	const { t } = useTranslation('layout');
 	const tabState = resolveTabButtonState(targetTab);
+	// O background recusa trocar de aba com a análise ativa.
+	const tabLocked = isDebugging && tabState === 'available';
 	const [liveInsightsCount, setLiveInsightsCount] = useState(0);
 
 	const tabButtonIcon: LucideIconName = tabState === 'closed' ? 'alert-triangle' : 'tab';
@@ -74,8 +76,9 @@ export function SiteHeader({
 										})
 									: undefined
 							}
-							className="h-7 min-w-0 max-w-80 justify-start gap-1.5 px-2 text-xs data-[tab-state=closed]:border-destructive/60 data-[tab-state=closed]:text-destructive"
-							onClick={onSelectTabClick}
+							className="h-7 min-w-0 max-w-80 justify-start gap-1.5 px-2 text-xs data-[tab-state=closed]:border-destructive/60 data-[tab-state=closed]:text-destructive aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+							aria-disabled={tabLocked || undefined}
+							onClick={tabLocked ? undefined : onSelectTabClick}
 						>
 							<LucideIcon name={tabButtonIcon} className="h-4 w-4 flex-shrink-0" />
 							<span className="truncate">{tabButtonLabel}</span>
@@ -87,6 +90,7 @@ export function SiteHeader({
 							<div>
 								<div className="font-medium">{targetTab.title}</div>
 								<div className="text-xs text-muted-foreground">{targetTab.url}</div>
+								{tabLocked && <div className="mt-1 text-xs">{t('header.stopToSwitchTab')}</div>}
 							</div>
 						</TooltipContent>
 					)}

@@ -26,7 +26,7 @@ The debugger attaches **only** to `targetTabId`. Closing `interceptorTabId` stop
 - `requestStage: 'Request'` (before the request leaves the browser)
 - `requestStage: 'Response'` (after the server responds)
 
-Each `Fetch.requestPaused` event routes by the presence of `responseStatusCode`:
+Each `Fetch.requestPaused` event routes by the presence of `responseStatusCode`. An event with `responseErrorReason` means the network failed: `handleNetworkFailure` records it with `status: 0` and lets Chrome deliver the error, without running rules.
 
 ### Request Stage (`responseStatusCode === undefined`)
 1. `findMatchingRulesChain(rules, 'request', input)` returns the ordered chain of matching `stage === 'request'` rules, truncated at the first terminal action (`mock`, `block`, or `breakpoint`).
@@ -35,21 +35,28 @@ Each `Fetch.requestPaused` event routes by the presence of `responseStatusCode`:
    - `requestDelay` — waits `timeMs`.
    - `block` (terminal) — calls `Fetch.failRequest`.
    - `mock` (terminal) — calls `Fetch.fulfillRequest` without hitting the network.
-   - `breakpoint` (terminal) — enqueues in `pendingInterceptions` (UI opens `EditRequestSheet`).
-3. `diffRequestSnapshots(...)` records `RequestModificationSnapshot`. Terminal actions attach it directly; modify-only chains store it in `pendingRequestModified` to merge when the Response stage arrives.
+   - `breakpoint` (terminal) — persists the request with `status: 0` and `isWaiting: true`, then enqueues in `pendingInterceptions` (UI opens `EditRequestSheet`).
+3. `diffRequestSnapshots(...)` records `RequestModificationSnapshot`. Terminal actions attach it directly; chains that continue to the network store it in `requestStageEffects` to merge when the Response stage arrives.
 4. Non-terminal paths finish with `Fetch.continueRequest`.
 
 ### Response Stage (`typeof responseStatusCode === 'number'`)
-1. Matches `stage === 'response'` rules (`findMatchingRuleAction`).
-2. Captures the response body via `Fetch.getResponseBody` and builds `InterceptedResponse` (`buildResponseSnapshot`).
-3. Applies terminal/transform behavior:
-   - `mock` — `applyMockResponse` (`Fetch.fulfillRequest`, discarding original body).
-   - `transform` — `applyTransformResponse` (declarative JSON patch ops or sandboxed script via offscreen/sandbox), populating `responseModified`.
-   - `breakpoint` — marks `isWaiting: true` and enqueues in `pendingInterceptions` (UI opens `EditResponseSheet`).
-   - Pass-through — `Fetch.continueRequest`.
-4. Consumes any entry in `pendingRequestModified` and attaches `requestModified` to the persisted `InterceptedResponse`.
+1. `findMatchingRulesChain(rules, 'response', input)` + `processStageChain(...)` build the ordered plan, exactly as in the Request stage.
+2. The body is captured via `Fetch.getResponseBody` (skipped when the plan ends in `mock`) and decoded by `decodeBodyBytes`, which marks it as `text` or `binary` (`bodyEncoding`).
+3. `runResponseChain(...)` calls `executeChain(...)`:
+   - `responseModify` — status, headers, and/or body.
+   - `transform` — declarative JSON patch ops or a sandboxed script (offscreen/sandbox).
+   - `mock` (terminal) — `Fetch.fulfillRequest`, discarding the original response.
+   - `breakpoint` (terminal) — marks `isWaiting: true` and enqueues in `pendingInterceptions` (UI opens `EditResponseSheet`).
+   - An empty plan is a pass-through (`Fetch.continueRequest`).
+4. Unmodified bytes are never re-sent: `buildResponseFulfillParams` omits `body` when it did not change, so Chrome reuses the original.
+5. The persisted record keeps the server response in `response.*` and the rule changes in `responseModified`. Entries in `requestStageEffects` (applied types, delay, `requestModified`) are merged in.
+6. A failing action aborts the request (`Fetch.failRequest`) and is recorded in `captureError`.
 
-`stopDebugging()` continues/releases all pending entries in `pendingInterceptions` before calling `chrome.debugger.detach`.
+Each queue entry (`QueuedInterception`) also carries `original`, the state Chrome holds. Every release path (approve, edit, disabled rule, `stopDebugging()`) goes through `cdpRelease.ts`, which diffs against it so changes made before a breakpoint are not lost.
+
+An entry whose request the browser already ended (page abort or navigation) is dropped from the queue and the reason goes to `captureError`. A command on such an entry returns `errorCode: 'interception_gone'`.
+
+`stopDebugging()` releases all pending entries in `pendingInterceptions` before calling `chrome.debugger.detach`.
 
 ### Real-Time Duration Capture
 
@@ -79,9 +86,11 @@ Valid `Action.type` values: `'requestModify' | 'responseModify' | 'requestDelay'
 ## 4. Persistence Split
 
 - **`chrome.storage.local`**: `rules`, `targetTabInfo`, `uiLanguage`, privacy configuration. `useRules` reads and writes `rules` directly; background subscribes to `chrome.storage.onChanged` to keep its in-memory rule set synchronized without restart.
-- **In-memory (background)**: `pendingInterceptions`, `allRequests` (cache), `isDebugging`, `attachedTabId`, `pendingRequestModified`.
+- **In-memory (background)**: `pendingInterceptions`, `allRequests` (cache), `isDebugging`, `attachedTabId`, `requestStageEffects`.
 - **IndexedDB (`debugger-extension-db`)**: Shared database opened concurrently by background and UI (`app/src/lib/indexedDB.ts` and `app/src/lib/session/storage.ts`).
   - Background is the **sole writer** for requests (`persistRequest`, `patchRequest`) and session recordings.
+  - A session stores in `captureRedaction` the redaction settings that applied at the start of the recording and each change made during it. Redaction runs at capture time, so later settings do not change a stored session.
+  - The UI reads a session directly from IndexedDB to generate its `.dbsession` export, which avoids the extension message size limit. Import still goes through a message to the background.
   - `useAllRequests` is a **pure reader**: loads from IndexedDB on mount, applies `newRequest` / `requestUpdated` broadcasts (batched in 50ms windows), and resyncs periodically.
 
 ## 5. Messaging Contract

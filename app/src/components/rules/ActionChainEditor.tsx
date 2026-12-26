@@ -37,13 +37,6 @@ export const ActionChainEditor: React.FC<ActionChainEditorProps> = ({
 	const terminalIndex = findTerminalIndex(actions);
 	const hasTerminal = terminalIndex >= 0;
 	const validTypes = availableActionTypesForStage(stage);
-	// Response stage ainda roda no engine legado single-action — chains response
-	// não executam todas as actions. Travamos no 1ª action habilitada enquanto
-	// a migração para `executeChain` no Response stage não rola (epic dual-stage,
-	// follow-up pós-Phase 9). Contamos só as habilitadas pra manter consistência
-	// com findTerminalIndex acima — uma action pausada não trava nada.
-	const enabledCount = actions.filter((a) => a.enabled).length;
-	const responseChainCapped = stage === 'response' && enabledCount >= 1;
 
 	const commit = (next: Action[]) => onChange(next);
 
@@ -207,8 +200,6 @@ export const ActionChainEditor: React.FC<ActionChainEditorProps> = ({
 		addDisabledReason = t('chain.terminatedBy', {
 			action: getActionVisuals(actions[terminalIndex]).label,
 		});
-	} else if (responseChainCapped) {
-		addDisabledReason = t('chain.responseChainCapped');
 	}
 
 	return (
@@ -231,7 +222,7 @@ export const ActionChainEditor: React.FC<ActionChainEditorProps> = ({
 							type="button"
 							variant="outline"
 							size="sm"
-							disabled={hasTerminal || responseChainCapped}
+							disabled={hasTerminal}
 							data-testid="action-chain-add-trigger"
 						>
 							<LucideIcon name="plus" className="mr-1 h-4 w-4" />

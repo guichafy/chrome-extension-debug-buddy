@@ -12,6 +12,7 @@ const interceptionStubs = vi.hoisted(() => ({
 	approveInterceptionWithEdit: vi.fn(),
 	cancelInterception: vi.fn(),
 	ignoreAllPending: vi.fn(),
+	goneError: null as string | null,
 	// Permite forçar `selectedId` antes do mount do Layout pra reproduzir o cenário
 	// "request comum selecionada + pendente chegando". O hook real só seta
 	// selectedId via click no timeline, que está stubado nesta suíte.
@@ -47,6 +48,8 @@ vi.mock('@/hooks/usePendingInterceptions', () => ({
 				return { succeeded: ids.length, failed: [] };
 			},
 			pendingInterceptions: pending,
+			goneError: interceptionStubs.goneError,
+			dismissGoneError: vi.fn(),
 		};
 	},
 }));
@@ -71,7 +74,13 @@ vi.mock('@/hooks/useRequestSelection', () => ({
 
 vi.mock('@/components/layout/AppSidebar', () => ({ AppSidebar: () => null }));
 vi.mock('@/components/layout/SiteHeader', () => ({ SiteHeader: () => null }));
-vi.mock('@/components/select-tab/SelectTabDialog', () => ({ SelectTabDialog: () => null }));
+vi.mock('@/components/select-tab/SelectTabDialog', () => ({
+	SelectTabDialog: ({ onSelectTab }: { onSelectTab: (...args: unknown[]) => void }) => (
+		<button type="button" data-testid="pick-tab" onClick={() => onSelectTab(9, 'B', 'https://b/')}>
+			escolher
+		</button>
+	),
+}));
 vi.mock('@/hooks/useDebugging', () => ({
 	useDebugging: () => ({
 		isDebugging: false,
@@ -141,9 +150,10 @@ beforeEach(() => {
 	vi.mocked(chrome.storage.local.get).mockResolvedValue({ rules: [] } as any);
 	interceptionStubs.pendingInterceptions = {};
 	interceptionStubs.initialSelectedId = null;
-	interceptionStubs.approveInterception.mockResolvedValue(true);
+	interceptionStubs.goneError = null;
+	interceptionStubs.approveInterception.mockResolvedValue({ success: true });
 	interceptionStubs.approveInterceptionWithEdit.mockResolvedValue({ success: true });
-	interceptionStubs.cancelInterception.mockResolvedValue(true);
+	interceptionStubs.cancelInterception.mockResolvedValue({ success: true });
 	interceptionStubs.ignoreAllPending.mockResolvedValue({ succeeded: 0, failed: [] });
 });
 
@@ -402,5 +412,44 @@ describe('Layout — Dock target quando selection é não-pendente', () => {
 			const params = new URLSearchParams(locationProbe.search);
 			expect(params.get('edit')).toBe('pending-2');
 		});
+	});
+});
+
+describe('Layout — falha ao trocar a aba alvo', () => {
+	test('mostra o motivo e permite dispensar o aviso', async () => {
+		vi.mocked(chrome.runtime.sendMessage).mockResolvedValue({
+			success: false,
+			errorCode: 'analysis_active',
+		} as any);
+		renderAt('/command-center');
+		fireEvent.click(screen.getByTestId('pick-tab'));
+
+		expect(await screen.findByTestId('action-error')).toHaveTextContent(
+			'A análise está ativa em outra aba',
+		);
+		fireEvent.click(screen.getByRole('button', { name: 'Fechar aviso' }));
+		expect(screen.queryByTestId('action-error')).toBeNull();
+	});
+});
+
+describe('Layout — falha ao liberar uma pausada', () => {
+	test('tecla A mostra o motivo em vez de falhar em silêncio', async () => {
+		interceptionStubs.pendingInterceptions = { r1: pendingInterception({ requestId: 'r1' }) };
+		interceptionStubs.approveInterception.mockResolvedValue({
+			success: false,
+			error: 'Debugger is not attached',
+		});
+		renderAt('/command-center');
+		fireEvent.keyDown(document.body, { key: 'a' });
+
+		expect(await screen.findByTestId('action-error')).toHaveTextContent(
+			'A request pausada não foi liberada: Debugger is not attached',
+		);
+	});
+
+	test('mostra o aviso deixado por uma ação que chegou tarde', () => {
+		interceptionStubs.goneError = 'Esta request não está mais pausada';
+		renderAt('/command-center');
+		expect(screen.getByTestId('action-error')).toHaveTextContent('não está mais pausada');
 	});
 });

@@ -5,6 +5,7 @@ import { SelectTabDialog } from '../components/select-tab/SelectTabDialog';
 import { AppSidebar } from '../components/layout/AppSidebar';
 import { NetworkMetricsBar } from '../components/layout/NetworkMetricsBar';
 import { SiteHeader } from '../components/layout/SiteHeader';
+import { ActionErrorBanner } from '../components/layout/ActionErrorBanner';
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDebugging } from '../hooks/useDebugging';
@@ -16,6 +17,7 @@ import { useSessionMarker } from '../hooks/useSessionMarker';
 import { useNetworkMetrics } from '../hooks/useNetworkMetrics';
 import { PendingActionDock } from '@/components/command-center/PendingActionDock';
 import { usePendingHotkeys } from '@/components/command-center/usePendingHotkeys';
+import type { SetTargetTabErrorCode } from '@/types/messages';
 import type { AppOutletContext } from '@/types/outletContext';
 
 const RouteFallback: React.FC = () => (
@@ -31,7 +33,7 @@ const RouteFallback: React.FC = () => (
 );
 
 const Layout: React.FC = () => {
-	const { t } = useTranslation('layout');
+	const { t } = useTranslation(['layout', 'common']);
 	const { isDebugging, targetTab, startDebugging, stopDebugging } = useDebugging();
 
 	// Estado consolidado: o Layout passa a ser dono dos hooks que antes eram
@@ -65,13 +67,28 @@ const Layout: React.FC = () => {
 		};
 	}, []);
 
-	const handleSelectTab = (tabId: number, tabTitle: string, tabUrl: string) => {
-		chrome.runtime.sendMessage({
-			action: 'setTargetTab',
-			tabId,
-			tabTitle,
-			tabUrl,
-		});
+	const [actionError, setActionError] = useState<string | null>(null);
+
+	const handleSelectTab = async (tabId: number, tabTitle: string, tabUrl: string) => {
+		setActionError(null);
+		let failure: { errorCode?: SetTargetTabErrorCode; error?: string };
+		try {
+			const response = await chrome.runtime.sendMessage({
+				action: 'setTargetTab',
+				tabId,
+				tabTitle,
+				tabUrl,
+			});
+			if (response?.success) return;
+			failure = response ?? { error: t('common:errors.noResponse') };
+		} catch (error) {
+			failure = { error: error instanceof Error ? error.message : String(error) };
+		}
+		setActionError(
+			failure.errorCode === 'analysis_active'
+				? t('actionError.analysisActive')
+				: t('actionError.selectTab', { error: failure.error }),
+		);
 	};
 
 	// Memoizar o objeto context para evitar re-render em cascata em todas as
@@ -84,6 +101,7 @@ const Layout: React.FC = () => {
 			selected: selectionState.selected,
 			select: selectionState.select,
 			clear: selectionState.clear,
+			allRequests: allRequestsState.allRequests,
 			filteredRequests: allRequestsState.filteredRequests,
 			filters: allRequestsState.filters,
 			setFilters: allRequestsState.setFilters,
@@ -101,6 +119,7 @@ const Layout: React.FC = () => {
 			selectionState.selected,
 			selectionState.select,
 			selectionState.clear,
+			allRequestsState.allRequests,
 			allRequestsState.filteredRequests,
 			allRequestsState.filters,
 			allRequestsState.setFilters,
@@ -150,19 +169,25 @@ const Layout: React.FC = () => {
 		? (selectionState.selectedId ?? pendingIdsOrdered[0])
 		: pendingIdsOrdered[0];
 
+	const { goneError, dismissGoneError } = pendingState;
+	const bannerMessage = actionError ?? goneError;
+	const dismissActionError = useCallback(() => {
+		setActionError(null);
+		dismissGoneError();
+	}, [dismissGoneError]);
+
 	// No modelo dual-stage não há ação "ignorar" separada — aprovar sem
 	// modificações libera o request via Fetch.continueRequest no Request stage
 	// ou continueRequest pass-through no Response stage. As duas hotkeys
 	// históricas (A/I) caem no mesmo `approveInterception` por consistência.
 	const approveNext = useCallback(async () => {
 		if (!dockTargetId) return;
-		await pendingState.approveInterception(dockTargetId);
-	}, [dockTargetId, pendingState.approveInterception]);
-
-	const ignoreCurrent = useCallback(async () => {
-		if (!dockTargetId) return;
-		await pendingState.approveInterception(dockTargetId);
-	}, [dockTargetId, pendingState.approveInterception]);
+		setActionError(null);
+		const result = await pendingState.approveInterception(dockTargetId);
+		if (!result.success) {
+			setActionError(t('actionError.releasePending', { error: result.error }));
+		}
+	}, [dockTargetId, pendingState.approveInterception, t]);
 
 	// Editar / Criar Mock: navegam para /command-center com query param. Quando
 	// já estamos lá, react-router só atualiza search params (sem unmount).
@@ -182,7 +207,7 @@ const Layout: React.FC = () => {
 		const { succeeded, failed } = await pendingState.ignoreAllPending();
 		if (failed.length === 0) return;
 		const detail = failed.map((f) => `- ${f.requestId}: ${f.error}`).join('\n');
-		alert(t('dock.ignoreAllResult', { succeeded, failed: failed.length, detail }));
+		setActionError(t('dock.ignoreAllResult', { succeeded, failed: failed.length, detail }));
 	}, [pendingState.ignoreAllPending, t]);
 
 	const navigateNext = useCallback(() => {
@@ -223,7 +248,7 @@ const Layout: React.FC = () => {
 		// o keystroke do usuário (que pode estar usando J/K para scroll).
 		navEnabled: pendingCount > 1,
 		onApprove: approveNext,
-		onIgnore: ignoreCurrent,
+		onIgnore: approveNext,
 		onNext: navigateNext,
 		onPrev: navigatePrev,
 		onEscape: selectionState.clear,
@@ -248,6 +273,9 @@ const Layout: React.FC = () => {
 					onStartDebugging={() => startDebugging()}
 					onStopDebugging={() => stopDebugging()}
 				/>
+				{bannerMessage && (
+					<ActionErrorBanner message={bannerMessage} onDismiss={dismissActionError} />
+				)}
 				<div className="main-content-container flex-1 min-h-0 min-w-0 overflow-auto">
 					<Suspense fallback={<RouteFallback />}>
 						<Outlet context={outletContext} />

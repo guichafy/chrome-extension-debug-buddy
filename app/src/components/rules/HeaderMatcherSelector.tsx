@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { Checkbox } from '@/components/ui/checkbox';
 import { isSensitiveHeader, maskHeaderValue } from '@/domain/sensitiveHeaders';
-import type { HeaderMatcher, Matcher } from '@/types/rules';
+import { REDACTION_PLACEHOLDER } from '@/lib/session/privacy/defaults';
+import type { HeaderMatcher, Matcher, RuleStage } from '@/types/rules';
 
 export interface HeaderMatcherSource {
 	requestHeaders?: Record<string, string>;
@@ -11,6 +12,7 @@ export interface HeaderMatcherSource {
 interface HeaderMatcherSelectorProps {
 	headers: HeaderMatcherSource;
 	matchers: Matcher[];
+	stage: RuleStage;
 	onChange: (next: Matcher[]) => void;
 }
 
@@ -44,9 +46,21 @@ function findExistingIndex(
 	);
 }
 
-export function HeaderMatcherSelector({ headers, matchers, onChange }: HeaderMatcherSelectorProps) {
+export function HeaderMatcherSelector({
+	headers,
+	matchers,
+	stage,
+	onChange,
+}: HeaderMatcherSelectorProps) {
 	const { t } = useTranslation('ruleEditor');
-	const rows = buildRows(headers);
+	// No Request stage a resposta ainda não existe: um header dela nunca casaria.
+	// Um já selecionado continua visível para poder ser desmarcado.
+	const rows = buildRows(headers).filter(
+		(row) =>
+			stage === 'response' ||
+			row.headerType === 'request' ||
+			findExistingIndex(matchers, row.headerType, row.name) >= 0,
+	);
 
 	if (rows.length === 0) {
 		return (
@@ -125,7 +139,11 @@ export function HeaderMatcherSelector({ headers, matchers, onChange }: HeaderMat
 										<Checkbox
 											checked={checked}
 											onCheckedChange={() => handleToggle(row)}
-											disabled={row.sensitive && row.value.length === 0}
+											disabled={
+												!checked &&
+												((row.sensitive && row.value.length === 0) ||
+													row.value === REDACTION_PLACEHOLDER)
+											}
 										/>
 									</td>
 									<td className="px-3 py-2 text-xs uppercase">{row.headerType}</td>

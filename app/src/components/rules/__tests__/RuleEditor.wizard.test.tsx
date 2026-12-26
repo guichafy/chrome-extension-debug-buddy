@@ -251,7 +251,15 @@ describe('RuleEditor wizard', () => {
 
 describe('RuleEditor wizard — step Tipo (cards)', () => {
 	test('renderiza 4 cards (mock, transform, requestDelay, breakpoint) com descrições corretas', () => {
-		render(<RuleEditor open mode="edit" rule={baseRule} onOpenChange={vi.fn()} onSave={vi.fn()} />);
+		render(
+			<RuleEditor
+				open
+				mode="edit"
+				rule={{ ...baseRule, stage: 'request' }}
+				onOpenChange={vi.fn()}
+				onSave={vi.fn()}
+			/>,
+		);
 
 		const group = screen.getByTestId('rule-wizard-type-cards');
 		expect(within(group).getByTestId('rule-wizard-type-card-mock')).toHaveTextContent(

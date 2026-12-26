@@ -24,6 +24,8 @@ const ruleEditor: Translation<typeof source> = {
 	},
 	typeDescriptions: {
 		mock: 'Does not call the server — returns the mocked response.',
+		mockAfterResponse:
+			'Calls the server and discards its response — returns the mocked response. Use the Request stage to skip the call.',
 		transform: 'Calls the server and applies changes to the response.',
 		requestDelay: 'Delays the response before returning it to the client.',
 		breakpoint: 'Pauses before responding and lets you edit the response in flight.',
@@ -33,6 +35,7 @@ const ruleEditor: Translation<typeof source> = {
 		urlMatcherMissing: 'The rule needs an enabled URL matcher',
 		urlPatternEmpty: 'Fill in the URL pattern before saving',
 		methodEmpty: 'Select at least one HTTP method or disable the method matcher',
+		actionMissing: 'Add at least one action to the rule',
 	},
 	typeStep: {
 		nameLabel: 'Rule Name',
@@ -174,8 +177,6 @@ const ruleEditor: Translation<typeof source> = {
 		remove: 'Remove action {{position}}',
 		terminatedBy:
 			'The chain is already terminated by "{{action}}". Remove it before adding new actions.',
-		responseChainCapped:
-			'A chain with multiple actions in stage=response is not supported yet — the current engine runs only the first one. Remove this action to swap it for another.',
 		empty: 'No actions configured. Add the first one to define the rule behavior.',
 		add: 'Add action',
 	},
@@ -336,6 +337,7 @@ const ruleEditor: Translation<typeof source> = {
 			noMethodSelected: '{{matcher}}: no method selected',
 			match: '{{matcher}} matches the request',
 			noMatch: '{{matcher}} does not match the request',
+			notEvaluated: '{{matcher}}: only checked against real traffic',
 		},
 	},
 	transform: {
@@ -385,7 +387,7 @@ const ruleEditor: Translation<typeof source> = {
 		modeAdvanced: 'Advanced (JS)',
 	},
 	scriptRunner: {
-		sandboxUnknown: 'Unknown error in the sandbox',
+		aborted: 'Script execution cancelled',
 		syntaxError: 'Syntax error: {{message}}',
 		runtimeError: 'Runtime error: {{message}}',
 		timeout: 'Timeout: the sandbox did not respond within {{ms}}ms',

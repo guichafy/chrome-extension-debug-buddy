@@ -41,6 +41,7 @@ const CommandCenter: React.FC = () => {
 	const [searchParams, setSearchParams] = useSearchParams();
 
 	const {
+		allRequests,
 		isDebugging,
 		filteredRequests,
 		filters,
@@ -104,14 +105,11 @@ const CommandCenter: React.FC = () => {
 	const createRuleType = isActionType(createRuleTypeParam) ? createRuleTypeParam : null;
 
 	// editTarget aponta para a entry da fila unificada de pendentes (Phase 5).
-	// createRuleTarget continua puxando de `filteredRequests` (snapshot do
-	// IndexedDB) — basta que `persistRequest` no background tenha rodado antes
-	// do enqueue, o que é garantido em ambos os caminhos (request-stage chain e
-	// response-stage legacy breakpoint).
+	// createRuleTarget vem do histórico completo: o Dock oferece "Criar Mock" para
+	// a pausada mesmo quando um filtro da timeline a esconde. O background grava o
+	// registro antes de publicar a pendência, nos dois estágios.
 	const editTarget = editSheetTargetId ? (pendingInterceptions[editSheetTargetId] ?? null) : null;
-	const createRuleTarget = createRuleTargetId
-		? (filteredRequests[createRuleTargetId] ?? null)
-		: null;
+	const createRuleTarget = createRuleTargetId ? (allRequests[createRuleTargetId] ?? null) : null;
 
 	useEffect(() => {
 		const next = new URLSearchParams(searchParams);
@@ -194,12 +192,7 @@ const CommandCenter: React.FC = () => {
 	const handleCreateRuleSave = async (
 		newRule: Omit<Rule, 'id' | 'createdAt' | 'updatedAt'>,
 	): Promise<boolean> => {
-		const created = await addRule(
-			newRule.name,
-			newRule.matchers,
-			newRule.actions[0],
-			newRule.stage,
-		);
+		const created = await addRule(newRule);
 		if (created) {
 			setRecentRuleId(created.id);
 			closeCreateRule();
@@ -293,6 +286,7 @@ const CommandCenter: React.FC = () => {
 					open
 					mode="create"
 					initialDraft={draftResult.draft}
+					notice={draftResult.notice}
 					headerMatcherSource={headerMatcherSource}
 					samplePayload={samplePayload}
 					onOpenChange={(open) => {

@@ -55,6 +55,19 @@ describe('getPrivacyConfig / setPrivacyConfig', () => {
 		expect(cfg.headerKeys).toContain('authorization');
 	});
 
+	it('troca os padrões antigos salvos pela tela e mantém os escritos pela pessoa', async () => {
+		await chrome.storage.local.set({
+			privacyConfig: {
+				...DEFAULT_REDACTION_CONFIG,
+				bodyRegex: ['\\b(?:\\d[ -]?){13,19}\\b', 'meu-padrao'],
+				consoleRegex: ['(?:password|senha|token|secret|api[_-]?key)\\s*[:=]\\s*\\S+'],
+			},
+		});
+		const cfg = await getPrivacyConfig();
+		expect(cfg.bodyRegex).toEqual([DEFAULT_REDACTION_CONFIG.bodyRegex[1], 'meu-padrao']);
+		expect(cfg.consoleRegex).toEqual([DEFAULT_REDACTION_CONFIG.consoleRegex[2]]);
+	});
+
 	it('round-trips uma config válida', async () => {
 		const custom = { ...DEFAULT_REDACTION_CONFIG, urlBlacklist: ['banco.com.br'] };
 		await setPrivacyConfig(custom);

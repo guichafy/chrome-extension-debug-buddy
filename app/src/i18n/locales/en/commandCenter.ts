@@ -129,6 +129,7 @@ const commandCenter: Translation<typeof source> = {
 		createMock: 'Create Mock',
 		viewPending: 'View paused',
 		ignoreAll: 'Ignore all',
+		gone: 'This request is no longer paused: the page ended it or it was already released.',
 		hotkeys: {
 			approve: 'Approve',
 			ignore: 'Ignore',
@@ -227,9 +228,7 @@ const commandCenter: Translation<typeof source> = {
 		statusInvalid: 'Status code must be an integer between 100 and 599.',
 		reservedHeaders:
 			'Chrome-controlled headers detected ({{headers}}). The browser may override these values.',
-		approveFailed: 'Approval failed — see the background console for details.',
 		applyFailed: 'Failed to apply the edit.',
-		cancelFailed: 'Cancel failed — see the background console for details.',
 		cancelFailRequest: 'Cancel (failRequest)',
 		approveUnmodified: 'Approve without changes',
 		applying: 'Applying…',

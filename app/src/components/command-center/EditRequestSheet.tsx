@@ -31,6 +31,7 @@ import {
 	SheetTitle,
 } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
+import type { PendingActionResult } from '@/hooks/usePendingInterceptions';
 import type { PendingInterception } from '@/lib/interceptionPipeline';
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'] as const;
@@ -40,7 +41,7 @@ interface EditRequestSheetProps {
 	onOpenChange: (open: boolean) => void;
 	entry: PendingInterception;
 	/** Aprovar pass-through (sem nenhuma modificação). */
-	onApprove: (requestId: string) => Promise<boolean>;
+	onApprove: (requestId: string) => Promise<PendingActionResult>;
 	/**
 	 * Aprovar enviando o payload modificado. A UI propaga `success: false` +
 	 * `error` quando o CDP falha — regra "no fallbacks" exige toast visível.
@@ -48,9 +49,9 @@ interface EditRequestSheetProps {
 	onApproveWithEdit: (
 		requestId: string,
 		payload: { url: string; method: string; headers: Record<string, string>; postData: string },
-	) => Promise<{ success: boolean; error?: string }>;
+	) => Promise<PendingActionResult>;
 	/** Cancelar a request (Fetch.failRequest). */
-	onCancel: (requestId: string) => Promise<boolean>;
+	onCancel: (requestId: string) => Promise<PendingActionResult>;
 }
 
 interface HeaderRow {
@@ -150,12 +151,12 @@ export function EditRequestSheet({
 		setSubmitting(true);
 		setErrorMessage(null);
 		try {
-			const ok = await onApprove(entry.requestId);
-			if (ok) {
+			const result = await onApprove(entry.requestId);
+			if (result.success) {
 				onOpenChange(false);
 				return;
 			}
-			setErrorMessage(t('editSheet.approveFailed'));
+			setErrorMessage(result.error);
 		} finally {
 			setSubmitting(false);
 		}
@@ -205,12 +206,12 @@ export function EditRequestSheet({
 		setSubmitting(true);
 		setErrorMessage(null);
 		try {
-			const ok = await onCancel(entry.requestId);
-			if (ok) {
+			const result = await onCancel(entry.requestId);
+			if (result.success) {
 				onOpenChange(false);
 				return;
 			}
-			setErrorMessage(t('editSheet.cancelFailed'));
+			setErrorMessage(result.error);
 		} finally {
 			setSubmitting(false);
 		}

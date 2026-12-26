@@ -99,11 +99,26 @@ function escape(s) {
 	return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+// Cópia de formatConsoleArg (consoleArgs.ts): este arquivo abre sem módulos.
+function formatConsoleArg(arg) {
+	const preview = arg.preview;
+	if (!preview || arg.description.includes('\\n')) return arg.description;
+	const isArray = /^Array\\(\\d+\\)$/.test(arg.description);
+	const format = p => p.type === 'string'
+		? JSON.stringify(p.value === undefined ? '' : p.value)
+		: p.type === 'function' ? 'ƒ' : (p.value === undefined ? p.type : p.value);
+	const items = preview.properties.map(p => isArray ? format(p) : p.name + ': ' + format(p));
+	if (preview.overflow) items.push('…');
+	if (isArray) return '[' + items.join(', ') + ']';
+	if (arg.description === 'Object') return '{' + items.join(', ') + '}';
+	return items.length > 0 ? arg.description + ' {' + items.join(', ') + '}' : arg.description;
+}
+
 function eventLabel(ev) {
 	switch (ev.type) {
 		case 'network': return '[' + ev.method + '] ' + ev.url + ' → ' + ev.status;
 		case 'console': {
-			const text = (ev.args || []).map(a => a.description).join(' ');
+			const text = (ev.args || []).map(formatConsoleArg).join(' ');
 			const count = ev.coalesceCount > 1 ? ' (×' + ev.coalesceCount + ')' : '';
 			return '[' + (ev.level || '').toUpperCase() + '] ' + text + count;
 		}

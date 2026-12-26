@@ -55,6 +55,24 @@ describe('serializeSession', () => {
 		expect(JSON.parse(text)).toEqual(original);
 	});
 
+	it('comprime o conteúdo do arquivo', async () => {
+		const session = baseSession();
+		const description = 'linha de log repetida '.repeat(50_000);
+		session.events = [
+			{
+				type: 'console',
+				timestamp: 1_500,
+				phaseId: 'p1',
+				source: 'app',
+				level: 'log',
+				args: [{ type: 'string', description }],
+			},
+		];
+		const empty = (await serializeSession(baseSession())).byteLength;
+		const buf = await serializeSession(session);
+		expect(buf.byteLength - empty).toBeLessThan(description.length / 20);
+	});
+
 	it('viewer.html embute o JSON da session', async () => {
 		const buf = await serializeSession(baseSession());
 		const zip = await JSZip.loadAsync(buf);

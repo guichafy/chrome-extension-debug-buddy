@@ -131,8 +131,8 @@ describe('validateRuleImport — invariantes da chain', () => {
 		expect(result.error).toMatch(/terminal.*última/);
 	});
 
-	test('rejeita chain response com 2+ actions (limite temporário até executeChain do Response stage)', () => {
-		const broken: Rule = {
+	test('aceita chain response com modifier + terminal na última posição', () => {
+		const rule: Rule = {
 			...sampleRule,
 			stage: 'response',
 			actions: [
@@ -140,10 +140,7 @@ describe('validateRuleImport — invariantes da chain', () => {
 				{ type: 'mock', enabled: true, status: 200, headers: {} },
 			],
 		};
-		const result = validateRuleImport({ schemaVersion: 2, rules: [broken] });
-		expect(result.ok).toBe(false);
-		if (result.ok) return;
-		expect(result.error).toMatch(/2\+ actions em stage=response/);
+		expect(validateRuleImport({ schemaVersion: 2, rules: [rule] }).ok).toBe(true);
 	});
 
 	test('aceita chain request com modifier + terminal na última posição', () => {

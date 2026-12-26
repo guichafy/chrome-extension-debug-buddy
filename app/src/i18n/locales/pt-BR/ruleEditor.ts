@@ -22,6 +22,8 @@ const ruleEditor = {
 	},
 	typeDescriptions: {
 		mock: 'Não chama o servidor — retorna a resposta mockada.',
+		mockAfterResponse:
+			'Chama o servidor e descarta a resposta dele — retorna a resposta mockada. Use o estágio Request para não chamar.',
 		transform: 'Chama o servidor e aplica modificações na resposta.',
 		requestDelay: 'Atrasa a resposta antes de devolver ao cliente.',
 		breakpoint: 'Pausa antes de responder e permite editar a resposta em voo.',
@@ -31,6 +33,7 @@ const ruleEditor = {
 		urlMatcherMissing: 'A regra precisa de um matcher de URL habilitado',
 		urlPatternEmpty: 'Preencha o padrão da URL antes de salvar',
 		methodEmpty: 'Selecione ao menos um método HTTP ou desative o matcher de método',
+		actionMissing: 'Adicione ao menos uma ação à regra',
 	},
 	typeStep: {
 		nameLabel: 'Nome da Regra',
@@ -175,8 +178,6 @@ const ruleEditor = {
 		remove: 'Remover action {{position}}',
 		terminatedBy:
 			'A chain já é terminada por "{{action}}". Remova-a antes de adicionar novas actions.',
-		responseChainCapped:
-			'Chain com múltiplas actions em stage=response ainda não é suportada — o engine atual executa só a primeira. Remova esta action para trocar por outra.',
 		empty: 'Nenhuma action configurada. Adicione a primeira para definir o comportamento da regra.',
 		add: 'Adicionar action',
 	},
@@ -341,6 +342,7 @@ const ruleEditor = {
 			noMethodSelected: '{{matcher}}: nenhum método selecionado',
 			match: '{{matcher}} casa o request',
 			noMatch: '{{matcher}} não casa o request',
+			notEvaluated: '{{matcher}}: só verificado com o tráfego real',
 		},
 	},
 	transform: {
@@ -391,7 +393,7 @@ const ruleEditor = {
 		modeAdvanced: 'Avançado (JS)',
 	},
 	scriptRunner: {
-		sandboxUnknown: 'Erro desconhecido no sandbox',
+		aborted: 'Execução do script cancelada',
 		syntaxError: 'Erro de sintaxe: {{message}}',
 		runtimeError: 'Erro de execução: {{message}}',
 		timeout: 'Timeout: o sandbox não respondeu em {{ms}}ms',

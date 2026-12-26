@@ -6,12 +6,15 @@ const common: Translation<typeof source> = {
 		cancel: 'Cancel',
 		close: 'Close',
 		save: 'Save',
+		reload: 'Reload',
 		toggleSidebar: 'Toggle Sidebar',
 	},
 	errors: {
 		unknown: 'Unknown error',
-		unknownApplyEdit: 'Unknown error while applying the edit.',
 		noResponse: 'No response',
+		pageCrashed: 'This screen failed',
+		pageCrashedHint:
+			'Interception keeps running. Use the menu to open another screen or reload this page.',
 	},
 };
 

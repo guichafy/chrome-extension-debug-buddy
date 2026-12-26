@@ -1,3 +1,5 @@
+import type { BodyEncoding } from '@/domain/http';
+
 // Forma canônica das requisições interceptadas. Compartilhada entre
 // background.ts (writer) e useResponses.ts (reader).
 
@@ -61,6 +63,11 @@ export interface InterceptedResponse {
 	timestamp: number;
 	/** Alias legado de response.body, mantido para leitura de registros antigos. */
 	body?: string;
+	/**
+	 * Como `response.body`/`body` representa os bytes recebidos. Ausente em
+	 * registros antigos e em corpos escritos pelo usuário (mock = texto).
+	 */
+	bodyEncoding?: BodyEncoding;
 	isWaiting?: boolean;
 	isMocked?: boolean;
 	/**
@@ -130,9 +137,11 @@ export interface InterceptedResponse {
 	 * Snapshot das alterações que o chain de Response stage aplicou na
 	 * resposta original antes do retorno ao browser. Comportamento simétrico
 	 * a `requestModified`. Quando undefined, resposta foi devolvida como
-	 * recebida do servidor (apenas pass-through).
+	 * recebida do servidor (apenas pass-through). `null` descarta o diff das
+	 * regras quando uma edição manual substitui o registro (`undefined` se perde
+	 * na serialização das mensagens).
 	 */
-	responseModified?: ResponseModificationSnapshot;
+	responseModified?: ResponseModificationSnapshot | null;
 }
 
 export interface ResponseModifications {

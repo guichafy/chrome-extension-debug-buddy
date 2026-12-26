@@ -53,6 +53,16 @@ describe('buildReplayView', () => {
 		expect(view.currentMock?.body).toBe('{"error":"boom"}');
 	});
 
+	test('regra mock no estágio Request também é encontrada, e block vence', () => {
+		const requestMock: Rule = { ...rule, stage: 'request' };
+		expect(buildReplayView(captured, [requestMock]).currentMock?.status).toBe(500);
+		const block: Rule = {
+			...requestMock,
+			actions: [{ type: 'block', enabled: true, errorReason: 'Failed' }],
+		};
+		expect(buildReplayView(captured, [block, rule]).currentMock).toBeNull();
+	});
+
 	test('regra desabilitada não vira currentMock', () => {
 		const view = buildReplayView(captured, [{ ...rule, enabled: false }]);
 		expect(view.currentMock).toBeNull();

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { _resetForTests, sessionStore } from '@/lib/session/storage';
@@ -7,7 +7,13 @@ import { ReplayPage } from '../ReplayPage';
 
 // Mock RrwebPlayer pra evitar montar rrweb-player real (já testado isolado).
 vi.mock('@/components/replay/RrwebPlayer', () => ({
-	RrwebPlayer: () => <div data-testid="rrweb-player-mock" />,
+	RrwebPlayer: ({ onTimeUpdate }: { onTimeUpdate: (ms: number) => void }) => (
+		<div data-testid="rrweb-player-mock">
+			<button type="button" onClick={() => onTimeUpdate(200)}>
+				ir ao fim
+			</button>
+		</div>
+	),
 }));
 
 const baseSession = (overrides: Partial<Session> = {}): Session => ({
@@ -72,26 +78,40 @@ describe('ReplayPage', () => {
 		});
 	});
 
-	it('inicialmente filtra eventos com timestamp > startedAt + currentMs (currentMs=0)', async () => {
+	const errorAfterLastVisual = (extra: Partial<Session>) =>
+		baseSession({
+			events: [
+				{
+					type: 'error',
+					timestamp: 1_500,
+					phaseId: 'p1',
+					message: 'falha final',
+				},
+			],
+			...extra,
+		});
+
+	it('mostra o erro posterior à última mudança visual ao fim da reprodução', async () => {
 		await sessionStore.put(
-			baseSession({
-				id: 'sess_filter',
-				events: [
-					{
-						type: 'route',
-						timestamp: 1_500,
-						phaseId: 'p1',
-						url: 'https://x',
-						triggerType: 'initial',
-					},
+			errorAfterLastVisual({
+				rrwebEvents: [
+					{ type: 4, timestamp: 1_100, data: {} },
+					{ type: 2, timestamp: 1_300, data: {} },
 				],
 			}),
 		);
-		renderAt('sess_filter');
-		await waitFor(() => {
-			// currentMs=0 → cutoff=1000, evento em 1500 NÃO aparece
-			expect(screen.getByText(/Nenhum evento até o ponto atual/i)).toBeInTheDocument();
-		});
+		renderAt('sess_test');
+		// Playhead em 0: o evento em 1500 ainda não aconteceu.
+		expect(await screen.findByText(/Nenhum evento até o ponto atual/i)).toBeInTheDocument();
+
+		fireEvent.click(screen.getByText('ir ao fim'));
+		expect(screen.getByText(/falha final/)).toBeInTheDocument();
+	});
+
+	it('sem captura visual a timeline mostra todos os eventos', async () => {
+		await sessionStore.put(errorAfterLastVisual({}));
+		renderAt('sess_test');
+		expect(await screen.findByText(/falha final/)).toBeInTheDocument();
 	});
 
 	it('expoe aba Requisicoes', async () => {

@@ -10,6 +10,7 @@ import type {
 	ResponseModifyAction,
 	Rule,
 	RuleStage,
+	TransformAction,
 } from '@/types/rules';
 import {
 	applyRequestBlock,
@@ -20,6 +21,7 @@ import {
 	applyResponseBreakpoint,
 	applyResponseMock,
 	applyResponseModify,
+	applyTransform,
 	executeChain,
 	type ExecutionContext,
 	type PendingInterception,
@@ -38,7 +40,8 @@ function makeCtx(): ExecutionContext & {
 	const sendDebuggerCommand = vi.fn().mockResolvedValue(undefined);
 	const wait = vi.fn().mockResolvedValue(undefined);
 	const enqueuePendingInterception = vi.fn();
-	return { sendDebuggerCommand, wait, enqueuePendingInterception };
+	const runAdvancedTransform = vi.fn().mockResolvedValue({ ok: true, output: {} });
+	return { sendDebuggerCommand, wait, enqueuePendingInterception, runAdvancedTransform };
 }
 
 function makeRule(id: string, actions: Action[], stage: RuleStage = 'request'): Rule {
@@ -286,7 +289,7 @@ describe('applyRequestBreakpoint', () => {
 		};
 		const rule = makeRule('rule-bp', [action], 'request');
 
-		applyRequestBreakpoint(action, 'fetch-4', snapshot, rule, ctx);
+		applyRequestBreakpoint(action, 'fetch-4', snapshot, snapshot, rule, ctx);
 
 		expect(ctx.enqueuePendingInterception).toHaveBeenCalledTimes(1);
 		const entry = ctx.enqueuePendingInterception.mock.calls[0]?.[0] as PendingInterception;
@@ -301,6 +304,7 @@ describe('applyRequestBreakpoint', () => {
 				headers: snapshot.headers,
 				postData: snapshot.postData,
 			},
+			original: { request: snapshot },
 		});
 		expect(ctx.sendDebuggerCommand).not.toHaveBeenCalled();
 	});
@@ -311,7 +315,7 @@ describe('applyRequestBreakpoint', () => {
 		const action: BreakpointAction = { type: 'breakpoint', enabled: true };
 		const rule = makeRule('rule-bp', [action], 'request');
 
-		applyRequestBreakpoint(action, 'fetch-5', snapshot, rule, ctx);
+		applyRequestBreakpoint(action, 'fetch-5', snapshot, snapshot, rule, ctx);
 
 		const entry = ctx.enqueuePendingInterception.mock.calls[0]?.[0] as PendingInterception;
 		expect(entry.request.postData).toBeUndefined();
@@ -421,7 +425,7 @@ describe('applyResponseBreakpoint', () => {
 		const action: BreakpointAction = { type: 'breakpoint', enabled: true };
 		const rule = makeRule('rule-resp-bp', [action], 'response');
 
-		applyResponseBreakpoint(action, 'fetch-7', reqSnap, respSnap, rule, ctx);
+		applyResponseBreakpoint(action, 'fetch-7', reqSnap, respSnap, respSnap, rule, ctx);
 
 		expect(ctx.enqueuePendingInterception).toHaveBeenCalledTimes(1);
 		const entry = ctx.enqueuePendingInterception.mock.calls[0]?.[0] as PendingInterception;
@@ -845,5 +849,32 @@ describe('executeChain — multi-regra (chain composta)', () => {
 			expect.objectContaining({ requestId: 'fetch-multi' }),
 		);
 		expect(result.appliedTypes).toEqual(['latency', 'requestModify']);
+	});
+});
+
+describe('applyTransform avançado', () => {
+	const advanced: TransformAction = {
+		type: 'transform',
+		enabled: true,
+		mode: 'advanced',
+		advancedScript: 'response.a = 1;',
+		addHeaders: { 'X-Debug': '1' },
+	};
+
+	test('saída ausente (script sem return) é erro, não corpo vazio', async () => {
+		const ctx = makeCtx();
+		// `output: undefined` é removido na mensagem entre offscreen e worker.
+		ctx.runAdvancedTransform = vi.fn().mockResolvedValue({ ok: true });
+		await expect(
+			applyTransform(advanced, makeResponseSnapshot({ body: '{"a":0}' }), ctx),
+		).rejects.toThrow(/não retornou nenhum valor/);
+	});
+
+	test('combina o corpo do script com as mudanças de header', async () => {
+		const ctx = makeCtx();
+		ctx.runAdvancedTransform = vi.fn().mockResolvedValue({ ok: true, output: null });
+		const result = await applyTransform(advanced, makeResponseSnapshot({ body: '{"a":0}' }), ctx);
+		expect(result.body).toBe('null');
+		expect(result.headers).toMatchObject({ 'X-Debug': '1' });
 	});
 });

@@ -12,7 +12,7 @@ const baseUrlMatcher: UrlMatcher = {
 describe('createPresetRule', () => {
 	test('http_error_500 cria mock com status 500 e statusPhrase real', () => {
 		const draft = createPresetRule('http_error_500');
-		expect(draft.stage).toBe('response');
+		expect(draft.stage).toBe('request');
 		expect(draft.actions[0]).toMatchObject({
 			type: 'mock',
 			enabled: true,

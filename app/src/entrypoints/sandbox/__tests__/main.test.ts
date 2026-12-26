@@ -50,6 +50,16 @@ describe('sandbox/main — handler de execução de script avançado', () => {
 		expect(reply.output).toBe(42);
 	});
 
+	it('recusa script que não retorna valor', async () => {
+		const reply = await dispatchToSandbox({
+			id: 'req-sem-return',
+			script: 'response.value = 1;',
+			response: { value: 41 },
+		});
+		expect(reply.ok).toBe(false);
+		expect(reply.error).toContain('return');
+	});
+
 	it('retorna erro de sintaxe sem fallback silencioso', async () => {
 		const reply = await dispatchToSandbox({
 			id: 'req-2',

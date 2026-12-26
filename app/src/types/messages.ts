@@ -53,7 +53,6 @@ export type MessageAction =
 	| 'deleteSession'
 	| 'pageDetected'
 	| 'getActiveSession'
-	| 'exportSession'
 	| 'importSession'
 	// Session Replay — Bug 1 (lifecycle binding)
 	| 'recordingStateChanged'
@@ -75,6 +74,13 @@ export type MessageAction =
 	| 'setRecordingLive'
 	// Phase M — hidratação do drawer Live Insights ao abrir
 	| 'getLiveSnapshot';
+
+// Motivos com que o background recusa `setTargetTab`.
+export type SetTargetTabErrorCode = 'analysis_active';
+
+// `interception_gone`: a request pausada não existe mais no Chrome — saiu da fila
+// e tentar de novo não adianta.
+export type InterceptionErrorCode = 'interception_gone';
 
 export interface Message {
 	action: MessageAction;
@@ -117,10 +123,9 @@ export interface Message {
 		fingerprint: EnvironmentFingerprint;
 		techs?: TechHit[]; // sub-projeto 2 — opcional
 	};
-	// exportSession / importSession (Phase 1d) — string base64 do .dbsession.
+	// importSession (Phase 1d) — string base64 do .dbsession.
 	// chrome.runtime.sendMessage não preserva ArrayBuffer no transporte (vira
-	// {} via JSON serializacao), entao encodamos na origem e decodamos no
-	// destino (UI->background pra import, background->UI pra export).
+	// {} via JSON serializacao), entao encodamos na UI e decodamos no background.
 	data?: string;
 	filename?: string;
 	// rrweb (Phase 2)
@@ -174,10 +179,6 @@ export interface MessageResponse {
 	active?: boolean;
 	sizeBytes?: number;
 	durationMs?: number;
-	// exportSession (Phase 1d) — string base64 do .dbsession (zip).
-	// chrome.runtime.sendMessage não preserva ArrayBuffer no transporte, então
-	// codificamos no background e decodamos na UI antes do new Blob().
-	data?: string;
 	// Phase 6 — privacyConfig + autoPurge
 	privacyConfig?: import('@/lib/session/types').RedactionConfig;
 	purgedCount?: number;

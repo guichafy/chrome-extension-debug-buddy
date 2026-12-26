@@ -1,6 +1,6 @@
 import { i18n } from '@/i18n/instance';
 import { useState, useEffect, useCallback } from 'react';
-import type { Action, Matcher, Rule, RuleStage } from '@/types/rules';
+import type { Action, Matcher, Rule, RuleDraft } from '@/types/rules';
 
 export function useRules() {
 	const [rules, setRules] = useState<Rule[]>([]);
@@ -19,39 +19,44 @@ export function useRules() {
 		}
 	}, []);
 
-	// Adicionar uma nova regra. Stage default = 'response' preserva
-	// comportamento histórico para callers que ainda não setam stage; Phase 4
-	// expõe stage como campo de UI no editor.
-	const addRule = useCallback(
-		async (
-			name: string,
-			matchers: Matcher[],
-			action: Action,
-			stage: RuleStage = 'response',
-		): Promise<Rule | null> => {
+	// Adiciona regras ao fim da lista, na ordem recebida, em uma única escrita.
+	// Chamadas em sequência com o mesmo `rules` do render se sobrescreveriam e
+	// só a última regra sobraria.
+	const addRules = useCallback(
+		async (drafts: RuleDraft[]): Promise<Rule[] | null> => {
 			try {
 				const now = Date.now();
-				const newRule: Rule = {
-					id: crypto.randomUUID(),
-					name,
-					enabled: true,
-					stage,
-					matchers,
-					actions: [action],
-					createdAt: now,
-					updatedAt: now,
-				};
+				const added = drafts.map(
+					({ name, enabled, stage, matchers, actions }): Rule => ({
+						id: crypto.randomUUID(),
+						name,
+						enabled,
+						stage,
+						matchers,
+						actions,
+						createdAt: now,
+						updatedAt: now,
+					}),
+				);
 
-				const newRules = [...rules, newRule];
+				const newRules = [...rules, ...added];
 				await chrome.storage.local.set({ rules: newRules });
 				setRules(newRules);
-				return newRule;
+				return added;
 			} catch (error) {
-				console.error('Erro ao adicionar regra:', error);
+				console.error('Erro ao adicionar regras:', error);
 				return null;
 			}
 		},
 		[rules],
+	);
+
+	const addRule = useCallback(
+		async (draft: RuleDraft): Promise<Rule | null> => {
+			const added = await addRules([draft]);
+			return added ? added[0] : null;
+		},
+		[addRules],
 	);
 
 	// Atualizar uma regra existente
@@ -244,6 +249,7 @@ export function useRules() {
 		rules,
 		loading,
 		addRule,
+		addRules,
 		updateRule,
 		removeRule,
 		duplicateRule,

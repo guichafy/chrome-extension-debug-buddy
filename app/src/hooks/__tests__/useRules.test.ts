@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { type ChromeEventMock, createChromeEventMock } from '@/test/chromeEventMock';
-import type { Rule } from '@/types/rules';
+import type { Rule, RuleDraft } from '@/types/rules';
 import { useRules } from '../useRules';
 
 function makeRule(id: string): Rule {
@@ -312,5 +312,68 @@ describe('useRules — moveRule', () => {
 			expect(ok).toBe(false);
 		});
 		expect(setMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('useRules — addRule e addRules', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	const chain: RuleDraft = {
+		name: 'Atraso + mock',
+		enabled: false,
+		stage: 'request',
+		matchers: [{ type: 'url', enabled: true, pattern: '/api', isRegex: false }],
+		actions: [
+			{ type: 'requestDelay', enabled: true, timeMs: 100 },
+			{ type: 'mock', enabled: true, status: 200, headers: {} },
+		],
+	};
+
+	async function renderLoaded(initial: Rule[]) {
+		(chrome.storage.local.get as any).mockResolvedValue({ rules: initial });
+		const { result } = renderHook(() => useRules());
+		await waitFor(() => expect(result.current.loading).toBe(false));
+		return result;
+	}
+
+	test('addRule grava a cadeia completa de ações e o estado de pausa', async () => {
+		(chrome.storage.local.set as any).mockResolvedValue(undefined);
+		const result = await renderLoaded([makeRule('a')]);
+		let created: Rule | null = null;
+		await act(async () => {
+			created = await result.current.addRule(chain);
+		});
+		expect(created).toMatchObject(chain);
+		expect(result.current.rules[1]).toMatchObject(chain);
+	});
+
+	test('addRules grava todas as regras de uma vez, com ids novos', async () => {
+		const setMock = chrome.storage.local.set as any;
+		setMock.mockResolvedValue(undefined);
+		const result = await renderLoaded([makeRule('a')]);
+		const imported = [makeRule('a'), makeRule('b'), { ...makeRule('c'), enabled: false }];
+		await act(async () => {
+			await result.current.addRules(imported);
+		});
+		expect(setMock).toHaveBeenCalledTimes(1);
+		const saved = setMock.mock.calls[0][0].rules as Rule[];
+		expect(saved.map((r) => [r.name, r.enabled])).toEqual([
+			['a', true],
+			['a', true],
+			['b', true],
+			['c', false],
+		]);
+		expect(new Set(saved.map((r) => r.id)).size).toBe(4);
+	});
+
+	test('falha de escrita devolve null e mantém a lista', async () => {
+		(chrome.storage.local.set as any).mockRejectedValue(new Error('QUOTA_BYTES'));
+		const result = await renderLoaded([makeRule('a')]);
+		await act(async () => {
+			expect(await result.current.addRules([chain])).toBeNull();
+		});
+		expect(result.current.rules.map((r) => r.id)).toEqual(['a']);
 	});
 });

@@ -68,13 +68,17 @@ const STATUS_PHRASES: Record<number, string> = {
 	511: 'Network Authentication Required',
 };
 
+// Frase do status: a recebida, a padrão da tabela ou '' quando não existe
+// nenhuma. HTTP/2 e HTTP/3 não transmitem frase, então a ausência em códigos
+// como 419 ou 520 é um dado legítimo — não um erro, nem motivo para inventar.
 export function getHttpStatusPhrase(statusCode: number, explicitPhrase?: string): string {
-	if (explicitPhrase?.trim()) return explicitPhrase.trim();
-	const known = STATUS_PHRASES[statusCode];
-	if (!known) {
-		throw new Error(`Status phrase nao conhecido para ${statusCode}`);
-	}
-	return known;
+	return explicitPhrase?.trim() || (STATUS_PHRASES[statusCode] ?? '');
+}
+
+// `Fetch.fulfillRequest` rejeita frase ausente ou vazia para status fora da
+// tabela do Chromium. Um espaço é aceito e chega à página como `statusText ""`.
+export function toCdpResponsePhrase(statusPhrase: string): string {
+	return statusPhrase === '' ? ' ' : statusPhrase;
 }
 
 export function getBodyUnavailableReason(method: string, statusCode: number): string | undefined {
@@ -123,13 +127,102 @@ export function validateMockBody(
 	return { shouldSendBody: true, body };
 }
 
-export function encodeBodyToBase64(body: string): string {
-	const bytes = new TextEncoder().encode(body);
-	let binary = '';
-	for (const byte of bytes) {
-		binary += String.fromCharCode(byte);
+// Como a string do corpo representa os bytes recebidos:
+//   - 'text'   : texto decodificado (cada unidade é um caractere);
+//   - 'binary' : "string binária" (cada unidade 0x00–0xFF é um byte).
+// Sem este marcador não há como saber se `Ã£` é texto ou os bytes de `ã`.
+export type BodyEncoding = 'text' | 'binary';
+
+export interface DecodedBody {
+	body: string;
+	bodyEncoding: BodyEncoding;
+}
+
+const BINARY_MIME_RE =
+	/^(image\/(?!svg\+xml)|audio\/|video\/|font\/|application\/(pdf|zip|gzip|x-gzip|wasm|x-protobuf|protobuf|grpc|x-font|font))/;
+
+function bytesToBinaryString(bytes: Uint8Array): string {
+	let out = '';
+	for (const byte of bytes) out += String.fromCharCode(byte);
+	return out;
+}
+
+function charsetFromBom(bytes: Uint8Array): string | undefined {
+	if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return 'utf-8';
+	if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
+	if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
+	return undefined;
+}
+
+const CHARSET_RE = /(;\s*charset\s*=\s*)("[^"]*"|[^\s;]+)/i;
+
+function charsetFromContentType(contentType: string | undefined): string | undefined {
+	const raw = contentType?.match(CHARSET_RE)?.[2];
+	return raw?.replace(/"/g, '').trim().toLowerCase();
+}
+
+/** `JSON.parse` que aceita o BOM inicial, comum em respostas de servidores .NET. */
+export function parseJsonBody(body: string): unknown {
+	return JSON.parse(body.startsWith('\uFEFF') ? body.slice(1) : body);
+}
+
+// Decodifica os bytes do corpo como o navegador faria: BOM > charset declarado >
+// UTF-8. Bytes que não formam texto válido nesse charset são preservados como
+// string binária — nunca trocados por U+FFFD, que esconderia o conteúdo real.
+export function decodeBodyBytes(bytes: Uint8Array, contentType: string | undefined): DecodedBody {
+	const mimeType = contentType?.split(';')[0].trim().toLowerCase() ?? '';
+	if (!BINARY_MIME_RE.test(mimeType)) {
+		const charset = charsetFromBom(bytes) ?? charsetFromContentType(contentType) ?? 'utf-8';
+		try {
+			// ignoreBOM mantém o U+FEFF no texto: reenviar o corpo não o perde.
+			const decoder = new TextDecoder(charset, { fatal: true, ignoreBOM: true });
+			return { body: decoder.decode(bytes), bodyEncoding: 'text' };
+		} catch {
+			// Charset desconhecido ou bytes inválidos: segue como binário (sem perda).
+		}
 	}
-	return btoa(binary);
+	return { body: bytesToBinaryString(bytes), bodyEncoding: 'binary' };
+}
+
+export function base64ToBytes(base64: string): Uint8Array {
+	return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+}
+
+export function bodyToBytes(body: string, encoding: BodyEncoding): Uint8Array<ArrayBuffer> {
+	if (encoding === 'text') return new TextEncoder().encode(body);
+	const bytes = new Uint8Array(body.length);
+	for (let i = 0; i < body.length; i++) {
+		const code = body.charCodeAt(i);
+		if (code > 0xff) {
+			throw new Error(
+				`Caractere "${body[i]}" (posicao ${i}) nao pode ser representado em um corpo binario`,
+			);
+		}
+		bytes[i] = code;
+	}
+	return bytes;
+}
+
+export function encodeBody(body: string, encoding: BodyEncoding): string {
+	return btoa(bytesToBinaryString(bodyToBytes(body, encoding)));
+}
+
+export function encodeBodyToBase64(body: string): string {
+	return encodeBody(body, 'text');
+}
+
+// Texto alterado sempre sai em UTF-8 (única saída do TextEncoder). Se o
+// Content-Type declara outro charset, ele precisa acompanhar — senão a página
+// decodificaria os bytes errados.
+export function withUtf8Charset(headers: Record<string, string>): Record<string, string> {
+	const result = { ...headers };
+	for (const [name, value] of Object.entries(result)) {
+		if (name.toLowerCase() !== 'content-type') continue;
+		const charset = charsetFromContentType(value);
+		if (charset === undefined || charset === 'utf-8' || charset === 'utf8') continue;
+		result[name] = value.replace(CHARSET_RE, '$1utf-8');
+	}
+	return result;
 }
 
 export function headersArrayToRecord(headers: HeaderEntry[]): Record<string, string> {

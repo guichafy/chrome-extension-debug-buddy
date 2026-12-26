@@ -28,8 +28,13 @@ export interface MetricsAggregate {
 
 const textEncoder = typeof TextEncoder === 'undefined' ? null : new TextEncoder();
 
-function bodyByteSize(body: string | undefined): number | null {
+function bodyByteSize(
+	body: string | undefined,
+	encoding: InterceptedResponse['bodyEncoding'],
+): number | null {
 	if (typeof body !== 'string' || body.length === 0) return null;
+	// String binária: cada unidade já é um byte.
+	if (encoding === 'binary') return body.length;
 	if (textEncoder) return textEncoder.encode(body).length;
 	// Fallback para ambientes sem TextEncoder (raro): comprimento da string em
 	// chars. Subestima bytes em UTF-8 multibyte, mas é melhor do que falhar.
@@ -49,7 +54,7 @@ export function aggregateRequests(requests: InterceptedResponse[]): MetricsAggre
 		if (typeof transferSize === 'number') {
 			totalBytes = (totalBytes ?? 0) + transferSize;
 		}
-		const bodySize = bodyByteSize(r.response?.body ?? r.body);
+		const bodySize = bodyByteSize(r.response?.body ?? r.body, r.bodyEncoding);
 		if (bodySize !== null) {
 			totalResourceBytes = (totalResourceBytes ?? 0) + bodySize;
 		}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import RulesLab from '../RulesLab';
@@ -296,5 +296,38 @@ describe('RulesLab — busca e filtros (US-004)', () => {
 			target: { value: 'inexistente-xyz' },
 		});
 		expect(screen.getByText(/Nenhuma regra corresponde/)).toBeInTheDocument();
+	});
+});
+
+describe('RulesLab — importar com "Adicionar"', () => {
+	const imported = [
+		{ ...existingRule, id: 'i1', name: 'Primeira' },
+		{ ...existingRule, id: 'i2', name: 'Pausada', enabled: false },
+	];
+
+	async function importFile(addRules: ReturnType<typeof vi.fn>) {
+		vi.mocked(useRules).mockReturnValue({ rules: [existingRule], addRules } as any);
+		const { container } = render(
+			<MemoryRouter>
+				<RulesLab />
+			</MemoryRouter>,
+		);
+		const file = new File([JSON.stringify({ schemaVersion: 2, rules: imported })], 'r.json');
+		fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+			target: { files: [file] },
+		});
+		fireEvent.click(await screen.findByRole('button', { name: 'Confirmar import' }));
+	}
+
+	test('envia todas as regras em uma única gravação', async () => {
+		const addRules = vi.fn().mockResolvedValue(imported);
+		await importFile(addRules);
+		await waitFor(() => expect(addRules).toHaveBeenCalledTimes(1));
+		expect(addRules).toHaveBeenCalledWith(imported);
+	});
+
+	test('mostra o erro quando a gravação falha', async () => {
+		await importFile(vi.fn().mockResolvedValue(null));
+		expect(await screen.findByText(/falha ao gravar as regras/)).toBeInTheDocument();
 	});
 });

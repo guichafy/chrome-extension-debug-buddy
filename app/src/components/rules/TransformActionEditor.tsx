@@ -1,5 +1,5 @@
 import { Trans, useTranslation } from 'react-i18next';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -194,7 +194,6 @@ export const TransformActionEditor: React.FC<TransformActionEditorProps> = ({
 	// --- Preview do modo avançado (assíncrono) -------------------------
 	const [advancedResult, setAdvancedResult] = useState<AdvancedScriptResult | null>(null);
 	const [advancedRunning, setAdvancedRunning] = useState<boolean>(false);
-	const advancedRequestId = useRef(0);
 	const runner = scriptRunner ?? runAdvancedScript;
 
 	useEffect(() => {
@@ -212,13 +211,16 @@ export const TransformActionEditor: React.FC<TransformActionEditorProps> = ({
 			setAdvancedRunning(false);
 			return;
 		}
-		const requestId = ++advancedRequestId.current;
+		// Cancelar libera o sandbox na hora: um loop infinito digitado no script
+		// não atrasa o preview da versão corrigida.
+		const controller = new AbortController();
 		setAdvancedRunning(true);
-		runner(advancedScript, sampleParse.value).then((r) => {
-			if (requestId !== advancedRequestId.current) return;
+		runner(advancedScript, sampleParse.value, { signal: controller.signal }).then((r) => {
+			if (controller.signal.aborted) return;
 			setAdvancedResult(r);
 			setAdvancedRunning(false);
 		});
+		return () => controller.abort();
 	}, [mode, advancedScript, sampleParse, runner, t]);
 
 	const renderOperationRow = (op: TransformOperation, index: number) => {

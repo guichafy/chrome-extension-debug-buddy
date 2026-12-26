@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { i18n } from '@/i18n/instance';
 import { sessionStore } from '@/lib/session/storage';
 import type { Session } from '@/lib/session/types';
 
@@ -17,7 +18,8 @@ export function useSessions(): {
 	const deleteSession = useCallback(
 		async (id: string) => {
 			const res = await chrome.runtime.sendMessage({ action: 'deleteSession', sessionId: id });
-			if (res?.ok) await refresh();
+			if (!res?.ok) throw new Error(res?.error ?? i18n.t('common:errors.noResponse'));
+			await refresh();
 		},
 		[refresh],
 	);

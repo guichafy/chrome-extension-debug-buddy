@@ -5,6 +5,19 @@ function isObject(v: unknown): v is Record<string, unknown> {
 	return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+function isRedactionList(v: unknown): boolean {
+	return (
+		Array.isArray(v) &&
+		v.every(
+			(config) =>
+				isObject(config) &&
+				[config.headerKeys, config.headerRegex, config.bodyRegex, config.consoleRegex].every(
+					Array.isArray,
+				),
+		)
+	);
+}
+
 function validateRawSession(raw: unknown): asserts raw is Session {
 	if (!isObject(raw)) throw new Error('session.json não é um objeto');
 	if (raw.schemaVersion !== 1) {
@@ -16,6 +29,9 @@ function validateRawSession(raw: unknown): asserts raw is Session {
 	if (!Array.isArray(raw.detectionPhases))
 		throw new Error('session.detectionPhases deve ser array');
 	if (!isObject(raw.metadata)) throw new Error('session.metadata ausente');
+	if (raw.captureRedaction !== undefined && !isRedactionList(raw.captureRedaction)) {
+		throw new Error('session.captureRedaction inválido');
+	}
 }
 
 function newImportedId(originalId: string): string {

@@ -29,6 +29,30 @@ const baseOptions = (overrides: Partial<BuildRuleDraftOptions> = {}): BuildRuleD
 	...overrides,
 });
 
+describe('buildRuleDraftFromRequest — estágio', () => {
+	test.each([
+		['mock', 'request'],
+		['requestDelay', 'request'],
+		['transform', 'response'],
+		['breakpoint', 'response'],
+	] as const)('%s nasce no estágio %s', (type, stage) => {
+		const result = buildRuleDraftFromRequest(baseRequest(), baseOptions({ type }));
+		if (!result.ok) throw new Error('esperava ok');
+		expect(result.draft.stage).toBe(stage);
+	});
+
+	test('mock condicionado a header de resposta precisa do estágio response', () => {
+		const result = buildRuleDraftFromRequest(
+			baseRequest(),
+			baseOptions({
+				headerMatchers: [{ headerType: 'response', name: 'x-env', value: 'staging' }],
+			}),
+		);
+		if (!result.ok) throw new Error('esperava ok');
+		expect(result.draft.stage).toBe('response');
+	});
+});
+
 describe('buildRuleDraftFromRequest — matchers compartilhados', () => {
 	test('gera matchers de URL (host+pathname) e método para todos os types', () => {
 		for (const type of ['mock', 'breakpoint', 'transform', 'requestDelay'] as const) {
@@ -194,5 +218,68 @@ describe('buildRuleDraftFromRequest — erros', () => {
 		expect(result.ok).toBe(false);
 		if (result.ok) return;
 		expect(result.error.code).toBe('header_value_missing');
+	});
+});
+
+describe('buildRuleDraftFromRequest — conteúdo ocultado pela privacidade', () => {
+	const redacted = baseRequest({
+		body: '{"token":"[REDACTED]","ok":true}',
+		response: {
+			headers: { 'content-type': 'application/json', 'set-cookie': '[REDACTED]' },
+			body: '{"token":"[REDACTED]","ok":true}',
+		},
+	});
+
+	test('avisa sobre o corpo e deixa de fora headers ocultados', () => {
+		const result = buildRuleDraftFromRequest(redacted, baseOptions());
+		if (!result.ok) throw new Error('esperava ok');
+		expect(result.draft.actions[0]).toMatchObject({
+			headers: { 'content-type': 'application/json' },
+		});
+		expect(result.draft.actions[0]).not.toHaveProperty('headers.set-cookie');
+		expect(result.notice).toContain('[REDACTED]');
+		expect(result.notice).toContain('set-cookie');
+	});
+
+	test('sem conteúdo ocultado, ou sem cópia da resposta, não há aviso', () => {
+		expect(buildRuleDraftFromRequest(baseRequest(), baseOptions())).not.toHaveProperty('notice');
+		expect(
+			buildRuleDraftFromRequest(redacted, baseOptions({ type: 'transform' })),
+		).not.toHaveProperty('notice');
+	});
+
+	test('recusa condição de header com valor ocultado', () => {
+		const result = buildRuleDraftFromRequest(
+			baseRequest(),
+			baseOptions({
+				headerMatchers: [{ headerType: 'request', name: 'cookie', value: '[REDACTED]' }],
+			}),
+		);
+		expect(result).toMatchObject({ ok: false, error: { code: 'header_value_redacted' } });
+	});
+});
+
+describe('buildRuleDraftFromRequest — request pausada antes do envio', () => {
+	test('gera um mock editável e avisa que não há resposta capturada', () => {
+		const result = buildRuleDraftFromRequest(
+			baseRequest({
+				status: 0,
+				statusText: '',
+				headers: {},
+				body: undefined,
+				mimeType: undefined,
+				isWaiting: true,
+				response: { headers: {} },
+			}),
+			baseOptions(),
+		);
+		if (!result.ok) throw new Error('esperava ok');
+		expect(result.draft.actions[0]).toEqual({
+			type: 'mock',
+			enabled: true,
+			status: 200,
+			headers: {},
+		});
+		expect(result.notice).toMatch(/ainda não teve resposta/);
 	});
 });
