@@ -16,6 +16,13 @@ interface UsePendingHotkeysOptions {
 	onEscape?: () => void;
 }
 
+// Editor, confirmação, menu ou lista aberta: o teclado pertence a essa camada. Sem
+// isso, uma tecla com o foco fora dos campos do editor liberava a request e
+// descartava a edição em andamento.
+const OPEN_LAYER_SELECTOR = ['dialog', 'alertdialog', 'menu', 'listbox']
+	.map((role) => `[role="${role}"]:not([data-state="closed"])`)
+	.join(',');
+
 // Registra atalhos globais (A/I/J/K/Esc) usados quando há requisições pendentes.
 // Ignora eventos disparados a partir de inputs/textarea/contenteditable para
 // não roubar o foco do FilterBar ou do Inspector.
@@ -32,7 +39,9 @@ export function usePendingHotkeys({
 		if (!enabled) return;
 
 		const handler = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return;
 			if (event.metaKey || event.ctrlKey || event.altKey) return;
+			if (document.querySelector(OPEN_LAYER_SELECTOR)) return;
 
 			const target = event.target as HTMLElement | null;
 			if (target) {
@@ -41,7 +50,11 @@ export function usePendingHotkeys({
 				if (target.isContentEditable) return;
 			}
 
-			switch (event.key.toLowerCase()) {
+			const key = event.key.toLowerCase();
+			// Tecla mantida pressionada liberaria a fila inteira, uma request por repetição.
+			if (event.repeat && (key === 'a' || key === 'i')) return;
+
+			switch (key) {
 				case 'a':
 					event.preventDefault();
 					onApprove();

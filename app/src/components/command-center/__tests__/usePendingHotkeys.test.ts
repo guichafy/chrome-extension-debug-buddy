@@ -149,4 +149,45 @@ describe('usePendingHotkeys', () => {
 		dispatchKey('a');
 		expect(handlers.onApprove).not.toHaveBeenCalled();
 	});
+
+	test.each(['dialog', 'alertdialog', 'menu', 'listbox'])(
+		'com %s aberto nenhuma tecla age sobre a fila',
+		(role) => {
+			const handlers = baseHandlers();
+			renderHook(() => usePendingHotkeys({ enabled: true, navEnabled: true, ...handlers }));
+			const layer = document.createElement('div');
+			layer.setAttribute('role', role);
+			layer.dataset.state = 'open';
+			document.body.append(layer);
+			try {
+				for (const key of ['a', 'i', 'j', 'k', 'Escape']) dispatchKey(key);
+				for (const handler of Object.values(handlers)) expect(handler).not.toHaveBeenCalled();
+			} finally {
+				layer.remove();
+			}
+			dispatchKey('a');
+			expect(handlers.onApprove).toHaveBeenCalledTimes(1);
+		},
+	);
+
+	test('tecla mantida pressionada não libera várias requests', () => {
+		const handlers = baseHandlers();
+		renderHook(() => usePendingHotkeys({ enabled: true, navEnabled: true, ...handlers }));
+		dispatchKey('a');
+		dispatchKey('a', { repeat: true });
+		dispatchKey('i', { repeat: true });
+		dispatchKey('j', { repeat: true });
+		expect(handlers.onApprove).toHaveBeenCalledTimes(1);
+		expect(handlers.onIgnore).not.toHaveBeenCalled();
+		expect(handlers.onNext).toHaveBeenCalledTimes(1);
+	});
+
+	test('evento já tratado por outro componente é ignorado', () => {
+		const handlers = baseHandlers();
+		renderHook(() => usePendingHotkeys({ enabled: true, navEnabled: true, ...handlers }));
+		const event = new KeyboardEvent('keydown', { key: 'a', cancelable: true });
+		event.preventDefault();
+		window.dispatchEvent(event);
+		expect(handlers.onApprove).not.toHaveBeenCalled();
+	});
 });
