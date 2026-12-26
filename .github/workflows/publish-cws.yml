@@ -1,12 +1,10 @@
 name: Publish to Chrome Web Store
 
-# Re-publish manual da extensão. O publish automático em cada release
-# acontece dentro de `release.yml` (chained após semantic-release) — esse
-# desenho contorna a regra do GitHub que impede `release.published` de
-# disparar workflows quando a release foi criada com o GITHUB_TOKEN.
+# Envio manual da extensão. O `release.yml` só cria a GitHub Release com o ZIP;
+# nada vai para a loja automaticamente.
 #
 # Use este workflow para:
-#   - Retry quando o step de publish do release.yml falhou.
+#   - Enviar o ZIP de uma GitHub Release como rascunho, sem abrir o dashboard.
 #   - Ramp-up: subir o rascunho que já está na CWS para "publicar a todos".
 on:
   workflow_dispatch:

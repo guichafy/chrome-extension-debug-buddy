@@ -48,8 +48,7 @@
 		[
 			"@semantic-release/exec",
 			{
-				"prepareCmd": "bash scripts/prepare-release.sh ${nextRelease.version}",
-				"publishCmd": "node scripts/notify-release-published.mjs ${nextRelease.version} ${nextRelease.channel || 'stable'}"
+				"prepareCmd": "bash scripts/prepare-release.sh ${nextRelease.version}"
 			}
 		],
 		[

@@ -7,7 +7,7 @@ Abra PRs curtos para `main`. Cada atualização valida o merge de teste e cancel
 | PR para `main` | `npm run verify`, ZIP local sem upload, E2E completo e Semgrep |
 | PR alterando `app/`, `.github/` ou `docs/performance.md` | Também executa os cenários curtos de performance sem retries |
 | CI manual | Todos os gates, incluindo performance curta |
-| Push na `main` | O semantic-release avalia os commits. Só uma versão nova gera build, validação MV3, testes `@release` com imagens e rascunho na loja |
+| Push na `main` | O semantic-release avalia os commits. Só uma versão nova gera build, validação MV3, testes `@release` com imagens e GitHub Release com o ZIP |
 | Segunda-feira | Performance com soak às 06:30 UTC e Semgrep às 08:17 UTC |
 
 O check **quality-gate** exige sucesso de build e testes, E2E, Semgrep e cálculo de escopo. Só aceita performance pulada quando o diff comprova que ela não se aplica. Uma falha no diff bloqueia o gate. O cálculo compara o merge de teste com a base do PR, inclusive em branches de forks. Os jobs compilam em paralelo em runners isolados. A release gera o próprio build com a versão final.
@@ -18,7 +18,7 @@ O [ruleset ativo](https://github.com/guichafy/chrome-extension-debug-buddy/rules
 
 A [configuração versionada](../.github/rulesets/main.json) registra a política. Mudanças nesse arquivo precisam ser aplicadas também no GitHub. Confira as regras efetivas com `gh api repos/guichafy/chrome-extension-debug-buddy/rules/branches/main` e a lista de exceções com `gh api repos/guichafy/chrome-extension-debug-buddy/rulesets/6043010 --jq .bypass_actors`. Consulte a [documentação de rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository).
 
-O semantic-release marca o commit integrado com uma tag. As alterações de versão no pacote, lockfile e manifesto ficam no runner. A loja recebe o mesmo ZIP anexado à GitHub Release. Para conferir uma versão publicada, consulte a tag e o manifesto do ZIP. O manifesto no código-fonte mantém a versão de desenvolvimento.
+O semantic-release marca o commit integrado com uma tag. As alterações de versão no pacote, lockfile e manifesto ficam no runner. O envio à loja é manual e usa o ZIP anexado à GitHub Release. Para conferir uma versão publicada, consulte a tag e o manifesto do ZIP. O manifesto no código-fonte mantém a versão de desenvolvimento.
 
 ## Semgrep
 
