@@ -3444,9 +3444,19 @@ async function continueRequest(requestId: string): Promise<void> {
 // offscreen document. Esta função é idempotente — se o documento já existe,
 // não cria de novo.
 const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
-let offscreenCreating: Promise<void> | null = null;
+let offscreenReady: Promise<void> | null = null;
 
-async function ensureOffscreenDocument(): Promise<void> {
+// Uma única verificação/criação em voo, compartilhada por todas as chamadas:
+// `hasDocument()` já responde true enquanto a página ainda carrega, e a mensagem
+// enviada antes de o listener dela existir se perderia.
+function ensureOffscreenDocument(): Promise<void> {
+	offscreenReady ??= createOffscreenDocumentIfMissing().finally(() => {
+		offscreenReady = null;
+	});
+	return offscreenReady;
+}
+
+async function createOffscreenDocumentIfMissing(): Promise<void> {
 	const offscreenApi = (
 		chrome as unknown as {
 			offscreen?: {
@@ -3468,21 +3478,12 @@ async function ensureOffscreenDocument(): Promise<void> {
 	if (offscreenApi.hasDocument && (await offscreenApi.hasDocument())) {
 		return;
 	}
-	if (offscreenCreating) {
-		await offscreenCreating;
-		return;
-	}
-	offscreenCreating = offscreenApi
-		.createDocument({
-			url: OFFSCREEN_DOCUMENT_PATH,
-			reasons: ['DOM_PARSER'],
-			justification:
-				'Executar JavaScript do usuário em sandbox isolado para regras de Transform avançadas (US-017).',
-		})
-		.finally(() => {
-			offscreenCreating = null;
-		});
-	await offscreenCreating;
+	await offscreenApi.createDocument({
+		url: OFFSCREEN_DOCUMENT_PATH,
+		reasons: ['DOM_PARSER'],
+		justification:
+			'Executar JavaScript do usuário em sandbox isolado para regras de Transform avançadas (US-017).',
+	});
 }
 
 async function runAdvancedTransformInOffscreen(
