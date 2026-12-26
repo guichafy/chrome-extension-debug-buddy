@@ -137,9 +137,11 @@ export interface InterceptedResponse {
 	 * Snapshot das alterações que o chain de Response stage aplicou na
 	 * resposta original antes do retorno ao browser. Comportamento simétrico
 	 * a `requestModified`. Quando undefined, resposta foi devolvida como
-	 * recebida do servidor (apenas pass-through).
+	 * recebida do servidor (apenas pass-through). `null` descarta o diff das
+	 * regras quando uma edição manual substitui o registro (`undefined` se perde
+	 * na serialização das mensagens).
 	 */
-	responseModified?: ResponseModificationSnapshot;
+	responseModified?: ResponseModificationSnapshot | null;
 }
 
 export interface ResponseModifications {

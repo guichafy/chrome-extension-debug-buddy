@@ -131,8 +131,6 @@ const rules: Translation<typeof source> = {
 		actionInvalidForStage: "action '{{type}}' is not valid in stage '{{stage}}'",
 		tooManyTerminals: 'chain with {{total}} terminal actions (max 1)',
 		terminalNotLast: 'terminal action must be the last one in the chain',
-		responseChainUnsupported:
-			'chain with 2+ actions in stage=response is not supported yet (the Response stage runs on the single-action engine; pending migration to executeChain)',
 		fileNotObject: 'file is not a JSON object',
 		unsupportedSchema: 'schemaVersion {{version}} not supported (expected {{expected}})',
 		rulesNotArray: 'rules must be an array',

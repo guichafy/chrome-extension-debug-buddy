@@ -4,11 +4,33 @@
 
 import {
 	encodeBody,
+	type HeaderEntry,
+	headersArrayToRecord,
 	headersRecordToArray,
 	toCdpResponsePhrase,
 	withUtf8Charset,
 } from '@/domain/http';
-import type { ResponseSnapshot } from './interceptionPipeline';
+import { diffResponseSnapshots } from '@/domain/modificationDiff';
+import type { QueuedInterception, ResponseSnapshot } from './interceptionPipeline';
+
+export interface ReleaseCommand {
+	method: 'Fetch.continueRequest' | 'Fetch.fulfillRequest';
+	params: Record<string, unknown>;
+}
+
+// Reconcilia o Record editado com a lista original: headers intocados mantêm
+// posição e repetições (vários `Set-Cookie`); só entra ou sai o que mudou.
+function mergeHeaderEntries(
+	originalEntries: HeaderEntry[],
+	modified: Record<string, string>,
+): HeaderEntry[] {
+	const original = headersArrayToRecord(originalEntries);
+	const kept = originalEntries.filter(({ name }) => modified[name] === original[name]);
+	const changed = headersRecordToArray(modified).filter(
+		({ name, value }) => original[name] !== value,
+	);
+	return [...kept, ...changed];
+}
 
 // `Fetch.fulfillRequest` no Response stage. Quando o corpo não mudou, `body` é
 // omitido e o Chrome reaproveita os bytes originais — reenviar uma string
@@ -27,7 +49,35 @@ export function buildResponseFulfillParams(
 		requestId,
 		responseCode: modified.status,
 		responsePhrase: toCdpResponsePhrase(modified.statusPhrase),
-		responseHeaders: headersRecordToArray(headers),
+		responseHeaders: original.headerEntries
+			? mergeHeaderEntries(original.headerEntries, headers)
+			: headersRecordToArray(headers),
 		...(bodyChanged ? { body: encodeBody(modified.body ?? '', encoding) } : {}),
 	};
+}
+
+// Comando que libera uma interceptação de Response stage com o estado final
+// desejado (`modified`), qualquer que seja a origem: ações da chain, edição
+// manual ou o encerramento da análise.
+export function buildResponseReleaseCommand(
+	requestId: string,
+	original: ResponseSnapshot,
+	modified: ResponseSnapshot,
+): ReleaseCommand {
+	if (!diffResponseSnapshots(original, modified)) {
+		return { method: 'Fetch.continueRequest', params: { requestId } };
+	}
+	return {
+		method: 'Fetch.fulfillRequest',
+		params: buildResponseFulfillParams(requestId, original, modified),
+	};
+}
+
+/** Libera uma entrada da fila como ela está, preservando o que a chain alterou. */
+export function buildPendingReleaseCommand(entry: QueuedInterception): ReleaseCommand {
+	const { requestId, original, response } = entry;
+	if (original.response && response) {
+		return buildResponseReleaseCommand(requestId, original.response, response);
+	}
+	return { method: 'Fetch.continueRequest', params: { requestId } };
 }

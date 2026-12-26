@@ -173,8 +173,6 @@ const ruleEditor = {
 		remove: 'Remover action {{position}}',
 		terminatedBy:
 			'A chain já é terminada por "{{action}}". Remova-a antes de adicionar novas actions.',
-		responseChainCapped:
-			'Chain com múltiplas actions em stage=response ainda não é suportada — o engine atual executa só a primeira. Remova esta action para trocar por outra.',
 		empty: 'Nenhuma action configurada. Adicione a primeira para definir o comportamento da regra.',
 		add: 'Adicionar action',
 	},

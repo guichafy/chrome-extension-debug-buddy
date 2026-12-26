@@ -200,18 +200,15 @@ describe('ActionChainEditor — empty state', () => {
 	});
 });
 
-describe('ActionChainEditor — response stage single-action cap', () => {
-	test('com 1 modifier não-terminal em response, "Adicionar" fica desabilitado', () => {
+describe('ActionChainEditor — cadeia com modificadores', () => {
+	test('com 1 modifier não-terminal em response, é possível encadear outra action', () => {
 		render(
 			<ActionChainEditor actions={[responseModifyAction]} stage="response" onChange={vi.fn()} />,
 		);
-		expect(screen.getByTestId('action-chain-add-trigger')).toBeDisabled();
-		expect(screen.getByTestId('action-chain-add-disabled-reason')).toHaveTextContent(
-			/Chain com múltiplas actions em stage=response ainda não é suportada/,
-		);
+		expect(screen.getByTestId('action-chain-add-trigger')).not.toBeDisabled();
 	});
 
-	test('em request stage o cap não se aplica', () => {
+	test('com 1 modifier em request, idem', () => {
 		render(
 			<ActionChainEditor actions={[requestModifyAction]} stage="request" onChange={vi.fn()} />,
 		);

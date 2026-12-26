@@ -130,8 +130,6 @@ const rules = {
 		actionInvalidForStage: "action '{{type}}' não é válida em stage '{{stage}}'",
 		tooManyTerminals: 'chain com {{total}} actions terminais (máx 1)',
 		terminalNotLast: 'action terminal precisa ser a última da chain',
-		responseChainUnsupported:
-			'chain com 2+ actions em stage=response ainda não é suportada (Response stage roda no engine single-action; aguardando migração para executeChain)',
 		fileNotObject: 'arquivo não é objeto JSON',
 		unsupportedSchema: 'schemaVersion {{version}} não suportado (esperado {{expected}})',
 		rulesNotArray: 'rules deve ser um array',

@@ -1,5 +1,5 @@
-// Pipeline de execução das chains casadas pela engine de matching (Phase 3
-// da feature dual-stage). Cada applier encapsula UMA action e seus
+// Pipeline de execução das chains casadas pela engine de matching, nos dois
+// estágios. Cada applier encapsula UMA action e seus
 // side-effects no CDP; `executeChain` orquestra um `PlannedAction[]` parando
 // no primeiro terminal. Os appliers recebem um `ExecutionContext` injetado
 // para que os testes mockem `sendDebuggerCommand`/`wait` sem precisar de
@@ -9,17 +9,21 @@
 // CDP. Falha de fulfillRequest/failRequest/continueRequest sobe pro caller.
 
 import { applyBodyOperations, applyHeaderOps, type PlannedAction } from '@/domain/intercepted';
+import { applyTransformToBody } from '@/domain/transformExecutor';
 import {
 	type BodyEncoding,
 	encodeBodyToBase64,
 	getHeaderValue,
 	getHttpStatusPhrase,
+	type HeaderEntry,
 	headersRecordToArray,
 	toCdpResponsePhrase,
 	validateMockBody,
 } from '@/domain/http';
 import type { AppliedType } from '@/types/intercepted';
 import type {
+	Action,
+	ActionType,
 	BlockAction,
 	BreakpointAction,
 	MockAction,
@@ -28,7 +32,9 @@ import type {
 	ResponseModifyAction,
 	Rule,
 	RuleStage,
+	TransformAction,
 } from '@/types/rules';
+import { buildResponseReleaseCommand } from './cdpRelease';
 
 export type Stage = RuleStage;
 
@@ -51,6 +57,11 @@ export interface ResponseSnapshot {
 	body?: string;
 	/** Ausente = texto. Ver `BodyEncoding` em `@/domain/http`. */
 	bodyEncoding?: BodyEncoding;
+	/**
+	 * Lista exata recebida do servidor, com nomes repetidos (`Set-Cookie`) que o
+	 * Record não consegue representar. Só existe no snapshot original.
+	 */
+	headerEntries?: HeaderEntry[];
 }
 
 // Entrada na fila de interceptações pendentes — gerada por breakpoint em
@@ -71,6 +82,16 @@ export interface PendingInterception {
 	response?: ResponseSnapshot;
 }
 
+// Entrada como o service worker a guarda: o estado exibido/editável na UI
+// (campos de `PendingInterception`) mais o que o Chrome tem em mãos. Quem
+// libera a request compara os dois — sem `original`, o que as ações anteriores
+// ao breakpoint modificaram se perderia na aprovação.
+export interface QueuedInterception extends PendingInterception {
+	original: { response?: ResponseSnapshot };
+}
+
+export type AdvancedTransformResult = { ok: true; output: unknown } | { ok: false; error: string };
+
 // Dependências externas que cada applier precisa. Injetadas para testabilidade.
 // `sendDebuggerCommand` é o wrapper sobre `chrome.debugger.sendCommand`.
 // `wait` é Promise<void> baseada em setTimeout.
@@ -79,7 +100,36 @@ export interface PendingInterception {
 export interface ExecutionContext {
 	sendDebuggerCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 	wait: (ms: number) => Promise<void>;
-	enqueuePendingInterception: (entry: PendingInterception) => void;
+	enqueuePendingInterception: (entry: QueuedInterception) => void;
+	/** Roda o script do Transform avançado fora do service worker (sandbox). */
+	runAdvancedTransform: (script: string, response: unknown) => Promise<AdvancedTransformResult>;
+}
+
+const APPLIED_TYPE_BY_ACTION: Record<Exclude<ActionType, 'breakpoint'>, AppliedType> = {
+	requestDelay: 'latency',
+	requestModify: 'requestModify',
+	responseModify: 'responseModify',
+	transform: 'transform',
+	mock: 'mock',
+	block: 'block',
+};
+
+function appliedTypeOf(action: Action, stage: Stage): AppliedType {
+	if (action.type !== 'breakpoint') return APPLIED_TYPE_BY_ACTION[action.type];
+	return stage === 'request' ? 'requestBreakpoint' : 'responseBreakpoint';
+}
+
+// Falha de uma ação da chain. Mantém a mensagem original e diz qual ação falhou
+// e o que já tinha rodado, para o histórico registrar o que de fato aconteceu.
+export class ChainActionError extends Error {
+	constructor(
+		readonly actionType: ActionType,
+		readonly appliedTypes: AppliedType[],
+		cause: unknown,
+	) {
+		super(cause instanceof Error ? cause.message : String(cause), { cause });
+		this.name = 'ChainActionError';
+	}
 }
 
 export type TerminalKind = 'mock' | 'block' | 'breakpoint';
@@ -164,7 +214,7 @@ export function applyRequestBreakpoint(
 	rule: Rule,
 	ctx: ExecutionContext,
 ): void {
-	const entry: PendingInterception = {
+	const entry: QueuedInterception = {
 		stage: 'request',
 		requestId,
 		ruleId: rule.id,
@@ -175,6 +225,7 @@ export function applyRequestBreakpoint(
 			headers: snapshot.headers,
 			...(snapshot.postData !== undefined ? { postData: snapshot.postData } : {}),
 		},
+		original: {},
 	};
 	ctx.enqueuePendingInterception(entry);
 }
@@ -195,8 +246,10 @@ export function applyResponseModify(
 	const headers = applyHeaderOps(snapshot.headers, action);
 
 	let body = snapshot.body;
+	let bodyEncoding = snapshot.bodyEncoding;
 	if (action.body !== undefined) {
 		body = action.body;
+		bodyEncoding = 'text';
 	} else if (action.bodyOperations && action.bodyOperations.length > 0) {
 		const result = applyBodyOperations(body, action.bodyOperations);
 		if (!result.ok) {
@@ -205,13 +258,46 @@ export function applyResponseModify(
 		body = result.body;
 	}
 
-	const next: ResponseSnapshot = {
+	return {
 		status,
 		statusPhrase,
 		headers,
 		...(body !== undefined ? { body } : {}),
+		...(bodyEncoding !== undefined ? { bodyEncoding } : {}),
 	};
-	return next;
+}
+
+// Transform declarativo ou avançado sobre o corpo recebido do servidor. Falha
+// (corpo ausente, JSON inválido, script com erro) lança: devolver a resposta
+// intacta esconderia que a regra não funcionou.
+export async function applyTransform(
+	action: TransformAction,
+	snapshot: ResponseSnapshot,
+	ctx: ExecutionContext,
+): Promise<ResponseSnapshot> {
+	if (snapshot.body === undefined) {
+		throw new Error('corpo da resposta não disponível');
+	}
+
+	if (action.mode === 'advanced') {
+		const script = action.advancedScript ?? '';
+		if (script.trim().length === 0) {
+			throw new Error('script avançado vazio — escreva o corpo da função antes de salvar.');
+		}
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(snapshot.body);
+		} catch (error) {
+			throw new Error(`body não é JSON válido: ${(error as Error).message}`);
+		}
+		const result = await ctx.runAdvancedTransform(script, parsed);
+		if (!result.ok) throw new Error(result.error);
+		return { ...snapshot, body: JSON.stringify(result.output), bodyEncoding: 'text' };
+	}
+
+	const result = applyTransformToBody(action, snapshot.body);
+	if (!result.ok) throw new Error(result.error);
+	return { ...snapshot, body: result.body };
 }
 
 export async function applyResponseMock(
@@ -227,11 +313,12 @@ export function applyResponseBreakpoint(
 	action: BreakpointAction,
 	requestId: string,
 	requestSnapshot: RequestSnapshot,
+	originalResponse: ResponseSnapshot,
 	responseSnapshot: ResponseSnapshot,
 	rule: Rule,
 	ctx: ExecutionContext,
 ): void {
-	const entry: PendingInterception = {
+	const entry: QueuedInterception = {
 		stage: 'response',
 		requestId,
 		ruleId: rule.id,
@@ -243,6 +330,7 @@ export function applyResponseBreakpoint(
 			...(requestSnapshot.postData !== undefined ? { postData: requestSnapshot.postData } : {}),
 		},
 		response: responseSnapshot,
+		original: { response: originalResponse },
 	};
 	ctx.enqueuePendingInterception(entry);
 }
@@ -285,23 +373,6 @@ async function emitMockFulfill(
 	};
 }
 
-async function emitResponseFulfill(
-	requestId: string,
-	snapshot: ResponseSnapshot,
-	ctx: ExecutionContext,
-): Promise<void> {
-	const params: Record<string, unknown> = {
-		requestId,
-		responseCode: snapshot.status,
-		responsePhrase: toCdpResponsePhrase(snapshot.statusPhrase),
-		responseHeaders: headersRecordToArray(snapshot.headers),
-	};
-	if (snapshot.body !== undefined) {
-		params.body = encodeBodyToBase64(snapshot.body);
-	}
-	await ctx.sendDebuggerCommand('Fetch.fulfillRequest', params);
-}
-
 // Comparação rasa de records. Usada para decidir se enviamos o campo
 // `headers` no payload de Fetch.continueRequest (CDP só aceita headers se
 // realmente mudaram — enviar mesma lista é desperdício e dispara o CDP a
@@ -314,6 +385,15 @@ function shallowEqualHeaders(a: Record<string, string>, b: Record<string, string
 		if (a[k] !== b[k]) return false;
 	}
 	return true;
+}
+
+function requireResponse(snapshot: ResponseSnapshot | undefined, action: Action): ResponseSnapshot {
+	if (!snapshot) {
+		throw new Error(
+			`executeChain: response snapshot ausente — ${action.type} no Response stage exige resposta capturada.`,
+		);
+	}
+	return snapshot;
 }
 
 // ============================================================================
@@ -330,90 +410,84 @@ export async function executeChain(
 	let requestSnapshot = initial.request;
 	let responseSnapshot = initial.response;
 	const appliedTypes: AppliedType[] = [];
-	let terminated = false;
 	let terminalKind: TerminalKind | null = null;
 	let cdpReleased = false;
-	let responseTouchedByModify = false;
 
-	for (const planned of plan) {
-		if (terminated) break;
-		const { action, rule } = planned;
-
-		switch (action.type) {
-			case 'requestDelay': {
-				await applyRequestDelay(action, ctx);
-				appliedTypes.push('latency');
-				break;
-			}
-			case 'requestModify': {
-				requestSnapshot = applyRequestModify(action, requestSnapshot);
-				appliedTypes.push('requestModify');
-				break;
-			}
-			case 'block': {
-				await applyRequestBlock(action, requestId, ctx);
-				appliedTypes.push('block');
-				terminated = true;
-				terminalKind = 'block';
-				cdpReleased = true;
-				break;
-			}
-			case 'mock': {
-				const mockSnap =
-					stage === 'request'
-						? await applyRequestMock(action, requestId, requestSnapshot.method, ctx)
-						: await applyResponseMock(action, requestId, requestSnapshot.method, ctx);
-				responseSnapshot = mockSnap;
-				appliedTypes.push('mock');
-				terminated = true;
-				terminalKind = 'mock';
-				cdpReleased = true;
-				break;
-			}
-			case 'breakpoint': {
-				if (stage === 'request') {
-					applyRequestBreakpoint(action, requestId, requestSnapshot, rule, ctx);
-					appliedTypes.push('requestBreakpoint');
-				} else {
-					if (!responseSnapshot) {
-						throw new Error(
-							'executeChain: response snapshot ausente — breakpoint no Response stage exige resposta capturada.',
+	for (const { action, rule } of plan) {
+		try {
+			switch (action.type) {
+				case 'requestDelay':
+					await applyRequestDelay(action, ctx);
+					break;
+				case 'requestModify':
+					requestSnapshot = applyRequestModify(action, requestSnapshot);
+					break;
+				case 'block':
+					await applyRequestBlock(action, requestId, ctx);
+					cdpReleased = true;
+					break;
+				case 'mock':
+					responseSnapshot =
+						stage === 'request'
+							? await applyRequestMock(action, requestId, requestSnapshot.method, ctx)
+							: await applyResponseMock(action, requestId, requestSnapshot.method, ctx);
+					cdpReleased = true;
+					break;
+				case 'breakpoint':
+					// Quem libera a request é a UI ao aprovar: cdpReleased segue false.
+					if (stage === 'request') {
+						applyRequestBreakpoint(action, requestId, requestSnapshot, rule, ctx);
+					} else {
+						applyResponseBreakpoint(
+							action,
+							requestId,
+							requestSnapshot,
+							requireResponse(initial.response, action),
+							requireResponse(responseSnapshot, action),
+							rule,
+							ctx,
 						);
 					}
-					applyResponseBreakpoint(action, requestId, requestSnapshot, responseSnapshot, rule, ctx);
-					appliedTypes.push('responseBreakpoint');
-				}
-				terminated = true;
-				terminalKind = 'breakpoint';
-				// cdpReleased fica false — quem libera é a UI ao aprovar.
-				break;
-			}
-			case 'responseModify': {
-				if (!responseSnapshot) {
-					throw new Error(
-						'executeChain: response snapshot ausente — responseModify exige resposta capturada.',
+					break;
+				case 'responseModify':
+					responseSnapshot = applyResponseModify(action, requireResponse(responseSnapshot, action));
+					break;
+				case 'transform':
+					responseSnapshot = await applyTransform(
+						action,
+						requireResponse(responseSnapshot, action),
+						ctx,
 					);
-				}
-				responseSnapshot = applyResponseModify(action, responseSnapshot);
-				appliedTypes.push('responseModify');
-				responseTouchedByModify = true;
-				break;
+					break;
 			}
-			case 'transform': {
-				// Phase 3: transform continua tratado pelo `applyTransformResponse`
-				// existente no background. Mantemos a porta aberta — quando o caller
-				// integrar transform no chain, este case deixará de jogar.
-				throw new Error(
-					'executeChain: transform ainda é orquestrado pelo applyTransformResponse legado.',
-				);
-			}
+		} catch (error) {
+			throw new ChainActionError(
+				action.type,
+				[...appliedTypes, appliedTypeOf(action, stage)],
+				error,
+			);
+		}
+		appliedTypes.push(appliedTypeOf(action, stage));
+		if (action.type === 'mock' || action.type === 'block' || action.type === 'breakpoint') {
+			terminalKind = action.type;
+			break;
 		}
 	}
+	const terminated = terminalKind !== null;
 
-	// Plan vazio = caller orquestra pass-through (continueRequest sem mods no
-	// Request stage, continueRequest no Response stage). Executor não emite
-	// nada para não duplicar.
-	if (!terminated && !cdpReleased && plan.length > 0) {
+	// Plan vazio = caller orquestra o pass-through (continueRequest sem mods).
+	// Executor não emite nada para não duplicar.
+	const lastAction = plan.at(-1)?.action;
+	if (!terminated && lastAction) {
+		try {
+			await releaseModified();
+		} catch (error) {
+			throw new ChainActionError(lastAction.type, appliedTypes, error);
+		}
+		cdpReleased = true;
+	}
+
+	async function releaseModified(): Promise<void> {
 		if (stage === 'request') {
 			const params: Record<string, unknown> = { requestId };
 			if (requestSnapshot.url !== initial.request.url) params.url = requestSnapshot.url;
@@ -425,11 +499,13 @@ export async function executeChain(
 				params.headers = headersRecordToArray(requestSnapshot.headers);
 			}
 			await ctx.sendDebuggerCommand('Fetch.continueRequest', params);
-			cdpReleased = true;
-		} else if (responseTouchedByModify && responseSnapshot) {
-			await emitResponseFulfill(requestId, responseSnapshot, ctx);
-			cdpReleased = true;
+			return;
 		}
+		const { method, params } =
+			initial.response && responseSnapshot
+				? buildResponseReleaseCommand(requestId, initial.response, responseSnapshot)
+				: { method: 'Fetch.continueRequest', params: { requestId } };
+		await ctx.sendDebuggerCommand(method, params);
 	}
 
 	return {

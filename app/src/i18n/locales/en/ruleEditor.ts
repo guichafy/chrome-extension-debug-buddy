@@ -172,8 +172,6 @@ const ruleEditor: Translation<typeof source> = {
 		remove: 'Remove action {{position}}',
 		terminatedBy:
 			'The chain is already terminated by "{{action}}". Remove it before adding new actions.',
-		responseChainCapped:
-			'A chain with multiple actions in stage=response is not supported yet — the current engine runs only the first one. Remove this action to swap it for another.',
 		empty: 'No actions configured. Add the first one to define the rule behavior.',
 		add: 'Add action',
 	},

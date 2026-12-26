@@ -38,7 +38,8 @@ function makeCtx(): ExecutionContext & {
 	const sendDebuggerCommand = vi.fn().mockResolvedValue(undefined);
 	const wait = vi.fn().mockResolvedValue(undefined);
 	const enqueuePendingInterception = vi.fn();
-	return { sendDebuggerCommand, wait, enqueuePendingInterception };
+	const runAdvancedTransform = vi.fn().mockResolvedValue({ ok: true, output: {} });
+	return { sendDebuggerCommand, wait, enqueuePendingInterception, runAdvancedTransform };
 }
 
 function makeRule(id: string, actions: Action[], stage: RuleStage = 'request'): Rule {
@@ -301,6 +302,7 @@ describe('applyRequestBreakpoint', () => {
 				headers: snapshot.headers,
 				postData: snapshot.postData,
 			},
+			original: {},
 		});
 		expect(ctx.sendDebuggerCommand).not.toHaveBeenCalled();
 	});
@@ -421,7 +423,7 @@ describe('applyResponseBreakpoint', () => {
 		const action: BreakpointAction = { type: 'breakpoint', enabled: true };
 		const rule = makeRule('rule-resp-bp', [action], 'response');
 
-		applyResponseBreakpoint(action, 'fetch-7', reqSnap, respSnap, rule, ctx);
+		applyResponseBreakpoint(action, 'fetch-7', reqSnap, respSnap, respSnap, rule, ctx);
 
 		expect(ctx.enqueuePendingInterception).toHaveBeenCalledTimes(1);
 		const entry = ctx.enqueuePendingInterception.mock.calls[0]?.[0] as PendingInterception;
