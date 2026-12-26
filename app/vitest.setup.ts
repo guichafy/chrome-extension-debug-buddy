@@ -118,6 +118,12 @@ const storageData: Record<string, unknown> = {};
 	},
 	tabs: {
 		query: vi.fn(),
+		onActivated: createChromeEventMock(),
+	},
+	windows: {
+		WINDOW_ID_NONE: -1,
+		getCurrent: vi.fn(async () => ({ id: 1 })),
+		onFocusChanged: createChromeEventMock(),
 	},
 	i18n: {
 		getUILanguage: vi.fn(() => 'pt-BR'),

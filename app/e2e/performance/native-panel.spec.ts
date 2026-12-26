@@ -379,3 +379,200 @@ test('Side Panel nativo: mensagens ao vivo e resync de IDB após fechar/reabrir'
 function resultBody(seq: number) {
 	return { seq, payload: 'recording-performance-'.repeat(100) };
 }
+
+async function mutateRequestInIdb(
+	options: Page,
+	id: string,
+	status: number,
+	bodyObject: Record<string, unknown>,
+) {
+	const body = JSON.stringify(bodyObject);
+	await options.evaluate(
+		async ({ id, status, body }) => {
+			const db = await new Promise<IDBDatabase>((resolve, reject) => {
+				const open = indexedDB.open('debugger-extension-db');
+				open.onerror = () => reject(open.error);
+				open.onsuccess = () => resolve(open.result);
+			});
+			await new Promise<void>((resolve, reject) => {
+				const tx = db.transaction('requests', 'readwrite');
+				const store = tx.objectStore('requests');
+				const get = store.get(id);
+				get.onerror = () => reject(get.error);
+				get.onsuccess = () => {
+					const record = get.result;
+					if (!record) {
+						tx.abort();
+						reject(new Error('Request ausente no IDB'));
+						return;
+					}
+					record.data.body = body;
+					if (record.data.response) record.data.response.body = body;
+					record.data.status = status;
+					record.data.statusText = `Status ${status}`;
+					store.put(record);
+				};
+				tx.oncomplete = () => resolve();
+				tx.onerror = () => reject(tx.error);
+				tx.onabort = () => reject(tx.error);
+			});
+			db.close();
+		},
+		{ id, status, body },
+	);
+}
+
+test('Side Panel nativo: resync de IDB com painel aberto ao alternar abas, janelas e focar painel', async () => {
+	test.setTimeout(120_000);
+	const fixture = await startRecordingFixture();
+	const context = await launchExtensionContext();
+	context.setDefaultTimeout(15_000);
+	let panel: Awaited<ReturnType<typeof attachNativePanel>> | undefined;
+	try {
+		const extensionId = await getExtensionId(context);
+		const origin = `chrome-extension://${extensionId}`;
+		const target = await context.newPage();
+		await target.goto(`${fixture.origin}/recording-target.html`);
+		const options = await context.newPage();
+		await options.goto(`${origin}/options.html#/command-center`);
+		const tabId = await options.evaluate(async (url) => {
+			const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === url);
+			if (tab?.id === undefined) throw new Error('Aba alvo ausente');
+			return tab.id;
+		}, target.url());
+		await nativeMessage(options, {
+			action: 'setTargetTab',
+			tabId,
+			tabUrl: target.url(),
+			tabTitle: 'Native Side Panel resync target',
+		});
+		await nativeMessage(options, { action: 'startDebugging', tabId });
+		const first = await nativeCapture(target, options, 0);
+		await nativeMessage(options, { action: 'stopDebugging' });
+
+		const router = await context.newCDPSession(options);
+		const windowId = await openNativePanel(options);
+		panel = await attachNativePanel(router, origin);
+		const livePanel = panel;
+
+		await expect
+			.poll(
+				() =>
+					livePanel.evaluate(
+						() => document.body.textContent?.includes('recording-payload?seq=0') ?? false,
+						null,
+					),
+				{ timeout: 10_000 },
+			)
+			.toBe(true);
+		await livePanel.evaluate(() => {
+			(window as Window & { __panelInstanceToken?: string }).__panelInstanceToken =
+				'same-open-panel';
+		}, null);
+		await livePanel.click('tr', 'recording-payload?seq=0');
+		await livePanel.click('[role="tab"]', 'Response');
+
+		const expectPanelBody = async (expected: Record<string, unknown>, status: number) => {
+			await expect
+				.poll(
+					() =>
+						livePanel.evaluate(() => {
+							const pre = document.querySelector('[role="tabpanel"][data-state="active"] pre');
+							const header =
+								document.querySelector('[data-testid="request-inspector-header"]')?.textContent ??
+								'';
+							return pre ? { body: JSON.parse(pre.textContent!), header } : null;
+						}, null),
+					{ timeout: 10_000 },
+				)
+				.toEqual({
+					body: expected,
+					header: expect.stringContaining(String(status)),
+				});
+		};
+
+		// 1. Troca de aba na mesma janela (painel permanece aberto e visible;
+		// visibilitychange NÃO dispara no Chrome Side Panel nativo).
+		const afterTabSwitch = { seq: 0, transition: 'tab-switch' };
+		await mutateRequestInIdb(options, first.id, 201, afterTabSwitch);
+		await target.bringToFront();
+		await expectPanelBody(afterTabSwitch, 201);
+
+		// 2. Troca de foco entre janelas sem minimizar (visibilitychange também não dispara).
+		const afterWindowFocus = { seq: 0, transition: 'window-focus' };
+		const secondWindowId = await options.evaluate(async () => {
+			const win = await chrome.windows.create({ url: 'about:blank', focused: true });
+			if (win?.id === undefined) throw new Error('Segunda janela sem ID');
+			return win.id;
+		});
+		try {
+			await mutateRequestInIdb(options, first.id, 202, afterWindowFocus);
+			await options.evaluate(async (id) => {
+				await chrome.windows.update(id, { focused: true });
+			}, windowId);
+			await expectPanelBody(afterWindowFocus, 202);
+		} finally {
+			await options.evaluate(async (id) => {
+				await chrome.windows.remove(id);
+			}, secondWindowId);
+		}
+
+		// 3. Foco direto no painel (`window.focus`), sem troca de aba nem de janela.
+		// Após alternar abas/janelas, o Side Panel está sem foco (`hasFocus=false`).
+		// Clicar no painel dispara `window.focus` sem disparar `visibilitychange`,
+		// `tabs.onActivated` ou `windows.onFocusChanged` — funciona inclusive sob Xvfb
+		// sem Window Manager (onde `windows.update({ state: 'minimized' })` é no-op).
+		expect(await livePanel.evaluate(() => document.hasFocus(), null)).toBe(false);
+		await livePanel.evaluate(() => {
+			const state = window as Window & { __focusEventCount?: number };
+			state.__focusEventCount = 0;
+			window.addEventListener(
+				'focus',
+				() => {
+					state.__focusEventCount = (state.__focusEventCount ?? 0) + 1;
+				},
+				{ once: true },
+			);
+		}, null);
+		const afterPanelFocus = { seq: 0, transition: 'panel-focus' };
+		await mutateRequestInIdb(options, first.id, 203, afterPanelFocus);
+		await livePanel.click('[data-testid="request-inspector-header"]', '202');
+		await expectPanelBody(afterPanelFocus, 203);
+		expect(
+			await livePanel.evaluate(
+				() => ({
+					hasFocus: document.hasFocus(),
+					focusEvents: (window as Window & { __focusEventCount?: number }).__focusEventCount ?? 0,
+				}),
+				null,
+			),
+		).toEqual({ hasFocus: true, focusEvents: 1 });
+
+		// Prova que o painel nunca foi fechado/remontado em nenhuma das 3 transições.
+		expect(
+			await livePanel.evaluate(
+				() => (window as Window & { __panelInstanceToken?: string }).__panelInstanceToken,
+				null,
+			),
+		).toBe('same-open-panel');
+		expect(livePanel.errors).toEqual([]);
+
+		await livePanel.detach();
+		panel = undefined;
+		await closeNativePanel(options, windowId);
+		await router.detach();
+	} finally {
+		if (panel) {
+			try {
+				await panel.detach();
+			} catch {
+				// cleanup best-effort
+			}
+		}
+		try {
+			await context.close();
+		} finally {
+			await fixture.close();
+		}
+	}
+});
