@@ -97,6 +97,7 @@ const rulesLab: Translation<typeof source> = {
 		confirm: 'Confirm import',
 		error: 'Error importing: {{error}}',
 		invalidJson: 'Invalid JSON',
+		saveFailed: 'failed to save the rules to chrome.storage.local.',
 		dismiss: 'dismiss',
 	},
 };

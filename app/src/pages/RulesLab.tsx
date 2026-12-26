@@ -107,6 +107,7 @@ function RulesLab() {
 	const {
 		rules,
 		addRule,
+		addRules,
 		updateRule,
 		removeRule,
 		duplicateRule,
@@ -294,12 +295,15 @@ function RulesLab() {
 	};
 
 	const handleConfirmImport = async (importedRules: Rule[], strategy: ImportStrategy) => {
+		setImportError(null);
 		if (strategy === 'replace') {
-			await chrome.storage.local.set({ rules: importedRules });
-		} else {
-			for (const rule of importedRules) {
-				await addRule(rule.name, rule.matchers, rule.actions[0], rule.stage);
+			try {
+				await chrome.storage.local.set({ rules: importedRules });
+			} catch (error) {
+				setImportError(error instanceof Error ? error.message : String(error));
 			}
+		} else if (!(await addRules(importedRules))) {
+			setImportError(t('import.saveFailed'));
 		}
 		setImportPreview(null);
 	};
@@ -406,12 +410,7 @@ function RulesLab() {
 				}}
 				onSave={async (newRule) => {
 					const previousRules = rules;
-					const created = await addRule(
-						newRule.name,
-						newRule.matchers,
-						newRule.actions[0],
-						newRule.stage,
-					);
+					const created = await addRule(newRule);
 					if (created) {
 						setIsCreating(false);
 						setSaveToast({

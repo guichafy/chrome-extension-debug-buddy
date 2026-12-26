@@ -189,12 +189,7 @@ const CommandCenter: React.FC = () => {
 	const handleCreateRuleSave = async (
 		newRule: Omit<Rule, 'id' | 'createdAt' | 'updatedAt'>,
 	): Promise<boolean> => {
-		const created = await addRule(
-			newRule.name,
-			newRule.matchers,
-			newRule.actions[0],
-			newRule.stage,
-		);
+		const created = await addRule(newRule);
 		if (created) {
 			setRecentRuleId(created.id);
 			closeCreateRule();
