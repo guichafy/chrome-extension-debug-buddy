@@ -5,7 +5,6 @@
 		"types": ["@playwright/test", "node", "chrome"],
 		"module": "ESNext",
 		"moduleResolution": "bundler",
-		"baseUrl": ".",
 		"paths": {}
 	},
 	"include": ["./**/*"],

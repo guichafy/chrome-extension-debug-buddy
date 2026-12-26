@@ -200,6 +200,7 @@ export function RuleTableRow({
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<span
+										role="img"
 										className="inline-flex items-center text-warning"
 										data-testid={`rule-unreachable-indicator-${rule.id}`}
 										aria-label={t('row.unreachable')}

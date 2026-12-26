@@ -23,7 +23,9 @@ describe('mixed-content rule', () => {
 	});
 
 	test('não dispara quando subresource é HTTPS', () => {
-		const r = mixedContentRule.rule(ev({ url: 'https://x.com/img' }), { topFrameUrl: 'https://example.com' });
+		const r = mixedContentRule.rule(ev({ url: 'https://x.com/img' }), {
+			topFrameUrl: 'https://example.com',
+		});
 		expect(r).toBeNull();
 	});
 
@@ -33,8 +35,12 @@ describe('mixed-content rule', () => {
 	});
 
 	test('ignora data: e blob:', () => {
-		const r1 = mixedContentRule.rule(ev({ url: 'data:image/png;base64,iVBOR' }), { topFrameUrl: 'https://x.com' });
-		const r2 = mixedContentRule.rule(ev({ url: 'blob:https://x.com/abc' }), { topFrameUrl: 'https://x.com' });
+		const r1 = mixedContentRule.rule(ev({ url: 'data:image/png;base64,iVBOR' }), {
+			topFrameUrl: 'https://x.com',
+		});
+		const r2 = mixedContentRule.rule(ev({ url: 'blob:https://x.com/abc' }), {
+			topFrameUrl: 'https://x.com',
+		});
 		expect(r1).toBeNull();
 		expect(r2).toBeNull();
 	});

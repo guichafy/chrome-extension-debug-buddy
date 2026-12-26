@@ -30,8 +30,7 @@ export interface QuickMockError {
 }
 
 export type BuildRuleDraftResult =
-	| { ok: true; draft: RuleDraft }
-	| { ok: false; error: QuickMockError };
+	{ ok: true; draft: RuleDraft } | { ok: false; error: QuickMockError };
 
 // Subset de ActionType que o Quick Mock oferece como ponto de partida ao
 // transformar uma request real em regra. Não inclui `requestModify`/

@@ -5,10 +5,7 @@
 // devolve via `window.postMessage`).
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-	__resetAdvancedScriptRunnerForTests,
-	runAdvancedScript,
-} from '../advancedScriptRunner';
+import { __resetAdvancedScriptRunnerForTests, runAdvancedScript } from '../advancedScriptRunner';
 
 interface SandboxRequest {
 	id: string;
@@ -34,7 +31,6 @@ function installFakeSandbox(): void {
 					const req = message as SandboxRequest;
 					queueMicrotask(() => {
 						try {
-							// biome-ignore lint/suspicious/noFunctionConstructor: simulação do sandbox em teste
 							const fn = new Function('response', req.script) as (r: unknown) => unknown;
 							const output = fn(req.response);
 							window.postMessage({ id: req.id, ok: true, output }, '*');

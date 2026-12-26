@@ -274,7 +274,7 @@ export function LiveInsightsPanel({ tabId, isInterceptionActive, onCountChange }
 	const activeRecommendations = selectedHost ? (recsByHost.get(selectedHost) ?? []) : [];
 
 	return (
-		<div className="flex h-full flex-col" aria-label={t('layout:header.liveInsights')}>
+		<section className="flex h-full flex-col" aria-label={t('layout:header.liveInsights')}>
 			<header className="sticky top-0 z-10 border-b bg-background">
 				<div className="flex items-center justify-between px-4 py-3">
 					<div className="flex flex-col">
@@ -332,7 +332,7 @@ export function LiveInsightsPanel({ tabId, isInterceptionActive, onCountChange }
 					<HostRecommendations items={activeRecommendations} />
 				</div>
 			)}
-		</div>
+		</section>
 	);
 }
 
@@ -399,6 +399,7 @@ function HostPicker({
 									</span>
 									{idx === 0 && (
 										<span
+											role="img"
 											className="size-1.5 shrink-0 rounded-full bg-info"
 											aria-label={t('liveInsights.mostRecentHost')}
 										/>

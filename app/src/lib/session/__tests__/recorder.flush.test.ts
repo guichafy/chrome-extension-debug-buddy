@@ -163,7 +163,6 @@ describe('recorder debounce flush', () => {
 		});
 		// startSession faz 1 put inicial — confirma que está em IDB.
 		const initial = await sessionStore.get(id);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(initial!.events).toHaveLength(0);
 
 		const putSpy = vi.spyOn(sessionStore, 'put');
@@ -193,7 +192,6 @@ describe('recorder debounce flush', () => {
 
 		// Sessão final em IDB tem o evento.
 		const final = await sessionStore.get(id);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(final!.events).toHaveLength(1);
 		putSpy.mockRestore();
 	});
@@ -225,7 +223,6 @@ describe('recorder debounce flush', () => {
 		await recorder._flushForTests(id);
 		expect(putSpy).toHaveBeenCalledTimes(1);
 		const final = await sessionStore.get(id);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(final!.events).toHaveLength(5);
 		putSpy.mockRestore();
 	});
@@ -249,9 +246,7 @@ describe('recorder debounce flush', () => {
 		await recorder.stopSession(id);
 		// SEM advanceTimers — flush deve ter sido forçado pelo stopSession.
 		const final = await sessionStore.get(id);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(final!.endedAt).not.toBeNull();
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(final!.events).toHaveLength(1);
 	});
 
@@ -273,10 +268,8 @@ describe('recorder debounce flush', () => {
 		});
 		// Sem flush ainda — cache tem 1 evento, IDB tem 0.
 		const fromIdb = await sessionStore.get(id);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(fromIdb!.events).toHaveLength(0);
 		const cached = await recorder.getActiveByTab(4);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(cached!.events).toHaveLength(1); // versão cached
 	});
 });

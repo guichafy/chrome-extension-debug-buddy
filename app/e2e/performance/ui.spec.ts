@@ -1,5 +1,5 @@
 import { performanceEnvironment } from './environment';
-import { expect, test, type Page, type Locator } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { getExtensionId, launchExtensionContext, waitForAppDatabase } from '../helpers/extension';
 
@@ -17,7 +17,7 @@ const scenarios = [
 
 for (const scenario of scenarios) {
 	test(`Response ${scenario.bytes} bytes / histórico ${scenario.count}${scenario.live ? ' / captura ativa' : ''}`, async ({
-		browserName,
+		browserName: _browserName,
 	}, testInfo) => {
 		const context = await launchExtensionContext();
 		context.setDefaultTimeout(15_000);

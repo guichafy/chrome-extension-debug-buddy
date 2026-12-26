@@ -21,7 +21,13 @@ describe('compression-missing rule', () => {
 
 	test('não dispara quando há gzip', () => {
 		const r = compressionMissingRule.rule(
-			ev({ responseHeaders: { 'content-type': 'application/json', 'content-length': '5000', 'content-encoding': 'gzip' } }),
+			ev({
+				responseHeaders: {
+					'content-type': 'application/json',
+					'content-length': '5000',
+					'content-encoding': 'gzip',
+				},
+			}),
 			{ topFrameUrl: null },
 		);
 		expect(r).toBeNull();
@@ -45,7 +51,10 @@ describe('compression-missing rule', () => {
 
 	test('não dispara em status != 200', () => {
 		const r = compressionMissingRule.rule(
-			ev({ status: 304, responseHeaders: { 'content-type': 'application/json', 'content-length': '5000' } }),
+			ev({
+				status: 304,
+				responseHeaders: { 'content-type': 'application/json', 'content-length': '5000' },
+			}),
 			{ topFrameUrl: null },
 		);
 		expect(r).toBeNull();

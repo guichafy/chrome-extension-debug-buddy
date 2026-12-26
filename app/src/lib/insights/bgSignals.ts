@@ -24,9 +24,7 @@ export function parseSetCookieHeader(raw: string): ParsedCookie[] {
 	return out;
 }
 
-export function extractBackgroundSignals(
-	intercepted: InterceptedResponse,
-): Signal[] {
+export function extractBackgroundSignals(intercepted: InterceptedResponse): Signal[] {
 	const out: Signal[] = [];
 
 	// 1. URL — diferencia top-frame document, scriptSrc, xhr/fetch.

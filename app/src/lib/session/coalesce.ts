@@ -2,9 +2,7 @@ import type { ConsoleArgPreview, SessionEvent } from './types';
 
 type ConsoleEv = Extract<SessionEvent, { type: 'console' }>;
 
-export type CoalesceResult =
-	| { coalesced: true; event: ConsoleEv }
-	| { coalesced: false };
+export type CoalesceResult = { coalesced: true; event: ConsoleEv } | { coalesced: false };
 
 function argsDescriptionKey(args: ConsoleArgPreview[]): string {
 	return args.map((a) => `${a.type}:${a.description}`).join('|');

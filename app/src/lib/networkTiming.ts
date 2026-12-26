@@ -223,10 +223,14 @@ export class NetworkTimingTracker {
 		// Sem extrair aqui, a coluna "Tamanho" da UI mostra "—" para 301/302/etc.
 		// mesmo a rede tendo transferido bytes (headers + body do redirect).
 		if (this.onMetricsReady && entry?.fetchRequestId && !entry.metricsEmitted) {
-			const timing = deriveNetworkTiming(redirectResponse.timing, redirectResponse.encodedDataLength, {
-				fromDiskCache: redirectResponse.fromDiskCache,
-				fromServiceWorker: redirectResponse.fromServiceWorker,
-			});
+			const timing = deriveNetworkTiming(
+				redirectResponse.timing,
+				redirectResponse.encodedDataLength,
+				{
+					fromDiskCache: redirectResponse.fromDiskCache,
+					fromServiceWorker: redirectResponse.fromServiceWorker,
+				},
+			);
 			if (timing) {
 				entry.metricsEmitted = true;
 				this.onMetricsReady(entry.fetchRequestId, timing);

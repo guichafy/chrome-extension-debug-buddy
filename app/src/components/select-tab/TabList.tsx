@@ -25,7 +25,6 @@ export const TabList: React.FC<TabListProps> = ({ tabs, focusedIndex, currentTab
 	}, [focusedTabId]);
 
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: <div role="listbox"> is the canonical ARIA listbox pattern; <select> is only valid for simple option lists, not composite widgets with aria-activedescendant.
 		<div
 			role="listbox"
 			ref={containerRef}

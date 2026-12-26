@@ -335,13 +335,7 @@ function mockMimeType(headers: Record<string, string> | undefined): string | und
 	return headers[key]?.split(';')[0]?.trim();
 }
 
-function MockComparison({
-	request,
-	rules,
-}: {
-	request: InterceptedResponse;
-	rules: Rule[];
-}) {
+function MockComparison({ request, rules }: { request: InterceptedResponse; rules: Rule[] }) {
 	const { t } = useTranslation('commandCenter');
 	const view = buildReplayView(request, rules);
 	if (!view.currentMock) return null;

@@ -10,11 +10,7 @@ const fp = (): EnvironmentFingerprint => ({
 	isProductionBuild: false,
 });
 
-const page = (
-	url: string,
-	ts: number,
-	techs?: TechHit[],
-): PageDetection => ({
+const page = (url: string, ts: number, techs?: TechHit[]): PageDetection => ({
 	url,
 	timestamp: ts,
 	fingerprint: fp(),
@@ -155,9 +151,9 @@ describe('recorder', () => {
 	});
 
 	it('addPage lança erro quando session não existe', async () => {
-		await expect(
-			recorder.addPage('inexistente', page('https://x/', 1)),
-		).rejects.toThrow(/não encontrada/i);
+		await expect(recorder.addPage('inexistente', page('https://x/', 1))).rejects.toThrow(
+			/não encontrada/i,
+		);
 	});
 
 	it('addEvent persiste evento e atualiza session.events', async () => {

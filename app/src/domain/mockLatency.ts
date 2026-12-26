@@ -7,8 +7,7 @@
 // emitir o `timeMs` final do `requestDelay`.
 
 export type MockLatency =
-	| { mode: 'fixed'; delayMs: number }
-	| { mode: 'range'; minMs: number; maxMs: number };
+	{ mode: 'fixed'; delayMs: number } | { mode: 'range'; minMs: number; maxMs: number };
 
 function assertInteger(name: string, value: number): void {
 	if (!Number.isInteger(value)) {

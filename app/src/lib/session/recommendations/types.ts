@@ -8,10 +8,7 @@ export interface RuleContext {
 
 export type RulePartial = Omit<Recommendation, 'id' | 'timestamp'>;
 
-export type Rule = (
-	ev: NetworkRuleEvent,
-	ctx: RuleContext,
-) => RulePartial | null;
+export type Rule = (ev: NetworkRuleEvent, ctx: RuleContext) => RulePartial | null;
 
 export interface RuleDescriptor {
 	id: RecommendationRuleId;

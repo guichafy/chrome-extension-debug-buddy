@@ -95,7 +95,10 @@ describe('detectBodyKind', () => {
 	});
 
 	test('retorna plain para texto simples sem MIME', () => {
-		expect(detectBodyKind('hello world', undefined)).toEqual({ kind: 'plain', mimeType: undefined });
+		expect(detectBodyKind('hello world', undefined)).toEqual({
+			kind: 'plain',
+			mimeType: undefined,
+		});
 	});
 
 	test('retorna plain para text/plain', () => {
@@ -111,9 +114,7 @@ describe('detectBodyKind', () => {
 
 	test('retorna binary quando body tem muitos caracteres não-imprimíveis', () => {
 		// Gera string com 50% de caracteres fora do range imprimível
-		const binaryBody = Array.from({ length: 100 }, (_, i) =>
-			i % 2 === 0 ? '\x00' : 'a',
-		).join('');
+		const binaryBody = Array.from({ length: 100 }, (_, i) => (i % 2 === 0 ? '\x00' : 'a')).join('');
 		const result = detectBodyKind(binaryBody, undefined);
 		expect(result.kind).toBe('binary');
 		if (result.kind === 'binary') {
@@ -123,10 +124,7 @@ describe('detectBodyKind', () => {
 	});
 
 	test('hex dump tem formato correto', () => {
-		const result = detectBodyKind(
-			Array.from({ length: 100 }, () => '\x00').join(''),
-			undefined,
-		);
+		const result = detectBodyKind(Array.from({ length: 100 }, () => '\x00').join(''), undefined);
 		if (result.kind === 'binary') {
 			// Deve iniciar com offset 00000000
 			expect(result.sampleHex).toMatch(/^00000000/);

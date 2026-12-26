@@ -22,10 +22,7 @@ describe('redactHeaders', () => {
 	});
 
 	it('match é case-insensitive', () => {
-		const out = redactHeaders(
-			{ AUTHORIZATION: 'x', authorization: 'y' },
-			DEFAULT_REDACTION_CONFIG,
-		);
+		const out = redactHeaders({ AUTHORIZATION: 'x', authorization: 'y' }, DEFAULT_REDACTION_CONFIG);
 		expect(out.AUTHORIZATION).toBe('[REDACTED]');
 		expect(out.authorization).toBe('[REDACTED]');
 	});

@@ -20,7 +20,10 @@ describe('cache-missing rule', () => {
 
 	test('dispara em .css com no-store', () => {
 		const r = cacheMissingRule.rule(
-			ev({ url: 'https://example.com/style.css', responseHeaders: { 'cache-control': 'no-store' } }),
+			ev({
+				url: 'https://example.com/style.css',
+				responseHeaders: { 'cache-control': 'no-store' },
+			}),
 			{ topFrameUrl: null },
 		);
 		expect(r?.evidence['cache-control']).toContain('no-store');
@@ -35,12 +38,16 @@ describe('cache-missing rule', () => {
 	});
 
 	test('não dispara em rota não-estática', () => {
-		const r = cacheMissingRule.rule(ev({ url: 'https://example.com/api/users' }), { topFrameUrl: null });
+		const r = cacheMissingRule.rule(ev({ url: 'https://example.com/api/users' }), {
+			topFrameUrl: null,
+		});
 		expect(r).toBeNull();
 	});
 
 	test('detecta extensões com query string', () => {
-		const r = cacheMissingRule.rule(ev({ url: 'https://example.com/app.js?v=123' }), { topFrameUrl: null });
+		const r = cacheMissingRule.rule(ev({ url: 'https://example.com/app.js?v=123' }), {
+			topFrameUrl: null,
+		});
 		expect(r).not.toBeNull();
 	});
 });

@@ -34,4 +34,3 @@ describe('NetworkEvent.client (Phase 5)', () => {
 		}
 	});
 });
-

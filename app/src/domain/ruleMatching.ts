@@ -143,8 +143,7 @@ function matcherMatches(rule: Rule, input: RequestMatchInput, stage: RuleStage):
 // bloquear matchers inválidos no editor, e pelo engine no carregamento de
 // regras para rejeitar configurações inconsistentes vindas de import legado.
 export type MatcherValidationResult =
-	| { ok: true }
-	| { ok: false; errors: Array<{ matcher: Matcher; reason: string }> };
+	{ ok: true } | { ok: false; errors: Array<{ matcher: Matcher; reason: string }> };
 
 export function validateMatchersForStage(
 	matchers: Matcher[],
@@ -172,11 +171,7 @@ export function validateMatchersForStage(
 // partir do `outcome` (i18n) — este módulo também roda no service worker e
 // não carrega catálogo de idioma.
 export type MatcherCheckOutcome =
-	| 'disabled'
-	| 'emptyPattern'
-	| 'noMethodSelected'
-	| 'match'
-	| 'noMatch';
+	'disabled' | 'emptyPattern' | 'noMethodSelected' | 'match' | 'noMatch';
 
 export interface MatcherCheck {
 	matcher: Matcher;

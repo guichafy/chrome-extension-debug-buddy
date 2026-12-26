@@ -474,38 +474,42 @@ async function runRecording(
 }
 
 test('gravação real: servidor, captura, IDB, replay e flush final', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	test.setTimeout(120_000);
 	await runRecording(testInfo, 'short');
 });
 
-test('autostop real de 10 minutos preserva gravação @soak', async ({ browserName }, testInfo) => {
+test('autostop real de 10 minutos preserva gravação @soak', async ({
+	browserName: _browserName,
+}, testInfo) => {
 	test.setTimeout(TEN_MINUTES + 120_000);
 	await runRecording(testInfo, 'autostop');
 });
 
 test('30 minutos: três sessões reais sucessivas sem órfãos @soak', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	test.setTimeout(3 * TEN_MINUTES + 180_000);
 	await runRecording(testInfo, 'successive');
 });
 
 test('limite real de 50MiB encerra sessão com flush final @soak', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	test.setTimeout(8 * 60_000);
 	await runRecording(testInfo, 'size');
 });
 
-test('checkpoint durante tráfego contínuo sub-200ms', async ({ browserName }, testInfo) => {
+test('checkpoint durante tráfego contínuo sub-200ms', async ({
+	browserName: _browserName,
+}, testInfo) => {
 	test.setTimeout(120_000);
 	await runRecording(testInfo, 'continuous');
 });
 
 test('parar durante tráfego libera requests em voo e preserva a janela capturada', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	test.setTimeout(120_000);
 	await runRecording(testInfo, 'inflight');

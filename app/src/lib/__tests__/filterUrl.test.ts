@@ -115,8 +115,8 @@ describe('filtersEqualUrl', () => {
 	});
 
 	test('detecta diferença na ordem', () => {
-		expect(
-			filtersEqualUrl(['state:pending', 'method:GET'], ['method:GET', 'state:pending']),
-		).toBe(false);
+		expect(filtersEqualUrl(['state:pending', 'method:GET'], ['method:GET', 'state:pending'])).toBe(
+			false,
+		);
 	});
 });

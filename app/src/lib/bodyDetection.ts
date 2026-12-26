@@ -32,11 +32,7 @@ const JSON_TYPES = new Set([
 const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml']);
 const XML_TYPES = new Set(['application/xml', 'text/xml']);
 const CSS_TYPES = new Set(['text/css']);
-const JS_TYPES = new Set([
-	'application/javascript',
-	'application/x-javascript',
-	'text/javascript',
-]);
+const JS_TYPES = new Set(['application/javascript', 'application/x-javascript', 'text/javascript']);
 
 function looksBinary(body: string): boolean {
 	const sampleSize = Math.min(body.length, 1024);

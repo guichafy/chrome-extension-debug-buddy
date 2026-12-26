@@ -1,26 +1,25 @@
 {
   "compileOnSave": true,
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "lib": ["dom", "dom.iterable", "ES2020"],
+    "lib": ["dom", "dom.iterable", "ES2022"],
     "outDir": "./dist",
     "rootDir": "./src",
     "sourceMap": true,
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
-    "baseUrl": "./src",
     "paths": {
-      "@/*": ["*"]
+      "@/*": ["./src/*"]
     },
-    "types": ["vitest/globals", "@testing-library/jest-dom", "chrome", "vite/client"]
+    "types": ["vitest/globals", "@testing-library/jest-dom/vitest", "chrome", "vite/client"]
   },
   "include": ["./src/**/*"],
-  "exclude": ["node_modules", "dist", "coverage", "lib", "vite.config.mts", "vitest.config.ts", "vitest.setup.ts"]
+  "exclude": ["node_modules", "dist", "coverage", "vite.config.mts", "vitest.config.ts", "vitest.setup.ts"]
 }

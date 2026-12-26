@@ -302,10 +302,7 @@ async function emitResponseFulfill(
 // `headers` no payload de Fetch.continueRequest (CDP só aceita headers se
 // realmente mudaram — enviar mesma lista é desperdício e dispara o CDP a
 // reprocessar a request paused).
-function shallowEqualHeaders(
-	a: Record<string, string>,
-	b: Record<string, string>,
-): boolean {
+function shallowEqualHeaders(a: Record<string, string>, b: Record<string, string>): boolean {
 	const ka = Object.keys(a);
 	const kb = Object.keys(b);
 	if (ka.length !== kb.length) return false;

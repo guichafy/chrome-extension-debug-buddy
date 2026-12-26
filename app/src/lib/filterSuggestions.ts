@@ -105,8 +105,7 @@ function buildFieldValueSuggestions(
 				.map((m) => buildSuggestion(m, 'is', i18n.t('commandCenter:suggestions.mimeHint')));
 		case 'state':
 			return STATE_VALUES.filter(
-				(s) =>
-					s.includes(lowerValue) || REQUEST_STATE_LABELS[s].toLowerCase().includes(lowerValue),
+				(s) => s.includes(lowerValue) || REQUEST_STATE_LABELS[s].toLowerCase().includes(lowerValue),
 			).map((s) =>
 				buildSuggestion(
 					s,

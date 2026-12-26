@@ -32,8 +32,6 @@ export function groupTechsByCategory(techs: TechHit[]): CategoryGroup[] {
 			techs: [...list].sort((a, b) => b.confidence - a.confidence),
 		});
 	}
-	groups.sort(
-		(a, b) => a.priority - b.priority || a.categoryName.localeCompare(b.categoryName),
-	);
+	groups.sort((a, b) => a.priority - b.priority || a.categoryName.localeCompare(b.categoryName));
 	return groups;
 }

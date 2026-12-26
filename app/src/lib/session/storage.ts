@@ -58,12 +58,9 @@ async function withStore<T>(
 		const tx = db.transaction(STORE_NAME, mode);
 		const store = tx.objectStore(STORE_NAME);
 		let result!: T;
-		Promise.resolve(fn(store)).then(
-			(r) => {
-				result = r;
-			},
-			reject,
-		);
+		Promise.resolve(fn(store)).then((r) => {
+			result = r;
+		}, reject);
 		tx.oncomplete = () => resolve(result);
 		tx.onerror = () => reject(tx.error);
 		tx.onabort = () => reject(tx.error ?? new Error('Transação abortada'));

@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-	__resetAdvancedScriptRunnerForTests,
-	runAdvancedScript,
-} from '../advancedScriptRunner';
+import { __resetAdvancedScriptRunnerForTests, runAdvancedScript } from '../advancedScriptRunner';
 
 afterEach(() => {
 	__resetAdvancedScriptRunnerForTests();
@@ -10,9 +7,13 @@ afterEach(() => {
 
 describe('advancedScriptRunner — runDirect (jsdom fallback)', () => {
 	it('executa script válido e retorna ok=true', async () => {
-		const r = await runAdvancedScript('return { ...response, n: 2 };', { n: 1 }, {
-			forceDirect: true,
-		});
+		const r = await runAdvancedScript(
+			'return { ...response, n: 2 };',
+			{ n: 1 },
+			{
+				forceDirect: true,
+			},
+		);
 		expect(r.ok).toBe(true);
 		if (r.ok) expect(r.output).toEqual({ n: 2 });
 	});

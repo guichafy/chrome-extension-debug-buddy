@@ -33,11 +33,7 @@ describe('serializeSession', () => {
 	it('gera zip com manifest.json, session.json e viewer.html', async () => {
 		const buf = await serializeSession(baseSession());
 		const zip = await JSZip.loadAsync(buf);
-		expect(Object.keys(zip.files).sort()).toEqual([
-			'manifest.json',
-			'session.json',
-			'viewer.html',
-		]);
+		expect(Object.keys(zip.files).sort()).toEqual(['manifest.json', 'session.json', 'viewer.html']);
 	});
 
 	it('manifest.json tem formatVersion=1 e sessionId correto', async () => {

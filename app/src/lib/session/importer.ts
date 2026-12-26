@@ -13,7 +13,8 @@ function validateRawSession(raw: unknown): asserts raw is Session {
 	if (typeof raw.id !== 'string') throw new Error('session.id ausente ou inválido');
 	if (typeof raw.startedAt !== 'number') throw new Error('session.startedAt ausente');
 	if (!Array.isArray(raw.events)) throw new Error('session.events deve ser array');
-	if (!Array.isArray(raw.detectionPhases)) throw new Error('session.detectionPhases deve ser array');
+	if (!Array.isArray(raw.detectionPhases))
+		throw new Error('session.detectionPhases deve ser array');
 	if (!isObject(raw.metadata)) throw new Error('session.metadata ausente');
 }
 
