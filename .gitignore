@@ -63,13 +63,10 @@ dist/last-update.json
 # husky internals (auto-generated)
 .husky/_/
 
-# Superpowers brainstorming companion (per-session mockups)
+# Agent-local settings / session scratchpads
+.claude/settings.local.json
+.ralph-tui/
 .superpowers/
-
-# Beads / Dolt files (added by bd init)
-.dolt/
-*.db
-.beads-credential-key
 
 # Playwright
 app/playwright-report/
@@ -80,3 +77,4 @@ app/e2e/evidence/
 # Performance Playwright (métricas e traces via artifacts de CI)
 app/performance-results/
 app/performance-report/
+app/performance-environment.json

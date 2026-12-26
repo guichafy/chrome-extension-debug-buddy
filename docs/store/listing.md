@@ -42,7 +42,7 @@ Privacy: your data stays in your browser (Chrome storage and IndexedDB). Debug B
 
 While a tab is being analyzed, Chrome shows a "started debugging this browser" bar on it. This is expected: Debug Buddy uses Chrome's debugging API to see the page's network activity and apply your mocks.
 
-The interface is currently in Portuguese (pt-BR); English is planned.
+The interface is available in English and Portuguese (Brazil), following Chrome's language by default and switchable at any time in the sidebar.
 
 ## Descrição — Português (Brasil)
 

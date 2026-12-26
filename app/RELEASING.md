@@ -11,7 +11,7 @@ This doc describes how a new version of Debug Buddy reaches the Chrome Web Store
    - commits the bump back to `main` with `[skip ci]` (no recursion),
    - creates the git tag `vx.y.z`,
    - publishes a GitHub Release with auto-generated notes.
-3. The **Publish to Chrome Web Store** workflow auto-triggers on `release: published` and uploads the ZIP **as a draft** to the Chrome Web Store (no `--publish`). Manual `workflow_dispatch` is still available for hot-fixes or re-uploads.
+3. Within the same `Release` workflow run (chained right after `semantic-release`), the extension is rebuilt with the bumped version and uploaded **as a draft** to the Chrome Web Store (no `--publish`). A separate manual `Publish to Chrome Web Store` workflow (`workflow_dispatch`) is available for retries or auto-publishing.
 4. Open the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) → Debug Buddy → click **"Submit for review"** to send the draft to Google's review queue. Confirm the new version is live afterward.
 
 There is **no intermediate release PR** to review. Conventional commit messages on the merging PR ARE the source of truth.
@@ -37,14 +37,15 @@ If the commits since the last tag include only no-release types, the workflow ex
 
 When a release-worthy push lands on `main`:
 
-1. **Checkout, npm ci, build, lint:ext.** Same gates as the PR CI. If any fail, the release aborts.
+1. **Checkout, npm ci, build, E2E (generating 6 visual evidence PNGs), lint:ext.** Same gates as PR CI plus the Golden Path E2E suite. If any fail, the release aborts.
 2. **`npx semantic-release`** runs:
    - **commit-analyzer** scans commits since the last tag and computes the next version.
    - **release-notes-generator** builds the changelog entry.
    - **changelog plugin** prepends it to `app/CHANGELOG.md`.
-   - **exec plugin** runs `node scripts/sync-manifest-version.mjs <version>` to mirror the version into `app/manifest.json`.
-   - **git plugin** commits `package.json`, `package-lock.json`, `manifest.json`, `CHANGELOG.md` with message `chore(release): x.y.z [skip ci]\n\n<notes>` and pushes to `main`. The `[skip ci]` token + the workflow's `if: github.actor != 'github-actions[bot]'` guard ensure the bot's commit doesn't re-trigger the workflow.
-   - **github plugin** creates the `vx.y.z` git tag and the GitHub Release with the auto-generated notes.
+   - **exec plugin** runs `npm version --no-git-tag-version --allow-same-version <version>` and `node scripts/sync-manifest-version.mjs <version>` (`prepareCmd`) to bump `package.json`, `package-lock.json`, and `manifest.json` in lockstep, plus `node scripts/notify-release-published.mjs <version> <channel>` (`publishCmd`) to signal `$GITHUB_OUTPUT` for the chained CWS publish step.
+   - **git plugin** commits `package.json`, `package-lock.json`, `manifest.json`, `CHANGELOG.md` with message `chore(release): x.y.z [skip ci]` and pushes to `main`. The `[skip ci]` token + the workflow's `if: github.actor != 'github-actions[bot]'` guard ensure the bot's commit doesn't re-trigger the workflow.
+   - **github plugin** creates the `vx.y.z` git tag, creates the GitHub Release with auto-generated notes, and attaches the 6 E2E evidence PNGs (`e2e/evidence/*.png`).
+3. **Rebuild & upload draft to Chrome Web Store** (when `new_version_published == 'true'` and `release_channel == 'stable'`): rebuilds `dist/` with the new version and runs `npm run publish:cws` (upload-only draft). If upload fails, the workflow opens a `CWS publish falhou para vX.Y.Z` issue with a link to the failed run.
 
 The whole flow runs in one workflow execution (~2 min). No intermediate PR.
 
@@ -63,15 +64,15 @@ Add each secret via GitHub → repo Settings → Environments → `ChromeStore` 
 
 ### 4. Publish to Chrome Web Store
 
-The `Release` workflow creates the GitHub Release. The `Publish to Chrome Web Store` workflow then auto-triggers on `release: published` and uploads the ZIP **as a draft** (no `--publish`). The "Submit for review" click stays manual on purpose — it gives a maintainer a chance to eyeball what's about to ship and Google's review queue cannot be aborted once submitted.
+The `Release` workflow creates the GitHub Release and immediately chains the Chrome Web Store draft upload in the same job (GitHub prevents `GITHUB_TOKEN`-created releases from triggering a separate `release: published` workflow). The "Submit for review" click stays manual on purpose — it gives a maintainer a chance to eyeball what's about to ship and Google's review queue cannot be aborted once submitted.
 
 **Option A — Automatic on every release (default):**
 1. Merge a Conventional Commit to `main`. The `Release` workflow runs.
-2. The `Publish to Chrome Web Store` workflow auto-triggers on the new GitHub Release and uploads the ZIP as a draft (~3 min).
+2. When a new `stable` version is published, the same workflow rebuilds `dist/` with the new version and uploads the ZIP as a draft.
 3. Visit the [CWS Developer Dashboard](https://chrome.google.com/webstore/devconsole) → Debug Buddy → confirm the **Draft** column shows the new version → click **"Submit for review"**.
 4. Wait for Google's review (1–48h). You receive an email when it's approved or rejected.
 
-**Pre-releases are skipped.** The job has `if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease != true`, so manually-marked pre-release tags (e.g. `v1.0.0-rc.1`) don't trigger upload. The Chrome Web Store rejects versions with suffixes anyway. Use `workflow_dispatch` if you ever need to force-upload from a non-stable tag.
+**Pre-releases are skipped.** The chained upload step checks `steps.release.outputs.release_channel == 'stable'`, so non-stable channels don't trigger CWS upload (Chrome Web Store rejects versions with suffixes anyway). Use `workflow_dispatch` on `publish-cws.yml` if you ever need to force-upload manually.
 
 **On failure, an issue is opened.** If the auto-triggered run fails (token expired, network blip, validator regression, etc.), the workflow opens a `CWS publish falhou para vX.Y.Z` issue tagged with the run URL. Fix the underlying issue and re-trigger via `workflow_dispatch`. Requires `issues: write` permission on the workflow's `GITHUB_TOKEN` (declared in the workflow's `permissions` block).
 
@@ -147,6 +148,7 @@ The PR CI (`ci.yml`) only triggers on `pull_request`, not `push`, so the bot's c
 | `.github/workflows/ci.yml` | Lint/typecheck/build/lint:ext/test on PRs |
 | `app/.releaserc.json` | semantic-release config |
 | `app/scripts/sync-manifest-version.mjs` | Mirrors package.json version into manifest.json |
+| `app/scripts/notify-release-published.mjs` | Signals `$GITHUB_OUTPUT` after semantic-release publishes |
 | `app/scripts/validate-extension.mjs` | Chrome MV3 manifest validator |
 | `app/scripts/publish-cws.mjs` | Build + ZIP + upload pipeline |
 | `app/CHANGELOG.md` | Auto-generated by semantic-release |

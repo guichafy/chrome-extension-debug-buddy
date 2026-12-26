@@ -5,13 +5,11 @@ theme: jekyll-theme-primer
 exclude:
   - app
   - docs
-  - tasks
   - AGENTS.md
   - CLAUDE.md
   - README.md
   - README.pt-BR.md
   - LICENSE
-  - package.json
-  - package-lock.json
+  - NOTICE
   - skills-lock.json
   - node_modules
