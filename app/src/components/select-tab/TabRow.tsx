@@ -39,9 +39,7 @@ const Favicon: React.FC<{ tab: Tab }> = ({ tab }) => {
 export const TabRow: React.FC<TabRowProps> = ({ tab, isFocused, isCurrent, onSelect }) => {
 	const { t } = useTranslation('selectTab');
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: <div role="option"> is required for the listbox pattern; <option> is only valid inside <select>.
 		// biome-ignore lint/a11y/useFocusableInteractive: Keyboard navigation is handled by the parent listbox via aria-activedescendant; the row is not directly tabbable.
-		// biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard navigation is handled by the parent listbox via aria-activedescendant; the row is not directly tabbable.
 		<div
 			role="option"
 			id={`tab-row-${tab.id}`}

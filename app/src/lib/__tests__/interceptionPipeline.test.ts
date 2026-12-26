@@ -117,7 +117,11 @@ describe('applyRequestModify', () => {
 
 	test('aplica HeaderOps (remove → set → add) sobre headers', () => {
 		const snapshot = makeRequestSnapshot({
-			headers: { 'X-Old': 'remove-me', Authorization: 'old-token', 'Content-Type': 'application/json' },
+			headers: {
+				'X-Old': 'remove-me',
+				Authorization: 'old-token',
+				'Content-Type': 'application/json',
+			},
 		});
 		const action: RequestModifyAction = {
 			type: 'requestModify',

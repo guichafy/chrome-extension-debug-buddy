@@ -1,19 +1,20 @@
 {
-	"$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+	"$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
 	"vcs": {
 		"enabled": true,
 		"clientKind": "git",
-		"useIgnoreFile": true
+		"useIgnoreFile": true,
+		"root": ".."
 	},
 	"files": {
-		"ignore": [
-			"dist/**",
-			"node_modules/**",
-			"coverage/**",
-			"lib/**",
-			"images/**",
-			"package-lock.json",
-			"**/codemirror.d.ts"
+		"includes": [
+			"**",
+			"!**/dist/**",
+			"!**/node_modules/**",
+			"!**/coverage/**",
+			"!**/images/**",
+			"!**/package-lock.json",
+			"!**/src/lib/insights/catalog/**/*.json"
 		]
 	},
 	"formatter": {
@@ -22,6 +23,11 @@
 		"indentWidth": 2,
 		"lineWidth": 100,
 		"lineEnding": "lf"
+	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
 	},
 	"javascript": {
 		"formatter": {
@@ -32,17 +38,15 @@
 			"jsxQuoteStyle": "double"
 		}
 	},
-	"organizeImports": {
-		"enabled": false
-	},
+	"assist": { "actions": { "source": { "organizeImports": "off" } } },
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true,
+			"preset": "recommended",
 			"suspicious": {
 				"noExplicitAny": "off",
 				"noArrayIndexKey": "off",
-				"noConsoleLog": "off"
+				"noConsole": { "level": "off", "options": { "allow": ["log"] } }
 			},
 			"style": {
 				"useTemplate": "off",
@@ -56,8 +60,8 @@
 				"noForEach": "off"
 			},
 			"correctness": {
-				"noUnusedVariables": "off",
-				"noUnusedImports": "off",
+				"noUnusedVariables": "error",
+				"noUnusedImports": "error",
 				"useExhaustiveDependencies": "warn"
 			},
 			"a11y": {
@@ -67,7 +71,7 @@
 	},
 	"overrides": [
 		{
-			"include": ["**/__tests__/**"],
+			"includes": ["**/__tests__/**"],
 			"linter": {
 				"rules": {
 					"a11y": {

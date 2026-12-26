@@ -24,9 +24,10 @@ describe('getAppliedTypes', () => {
 			'mock',
 			'latency',
 		]);
-		expect(
-			getAppliedTypes(makeRequest({ appliedTypes: ['mock', 'mock', 'latency'] })),
-		).toEqual(['mock', 'latency']);
+		expect(getAppliedTypes(makeRequest({ appliedTypes: ['mock', 'mock', 'latency'] }))).toEqual([
+			'mock',
+			'latency',
+		]);
 	});
 
 	test('proxy é mutuamente exclusivo: descartado quando vier junto com outros', () => {
@@ -47,9 +48,7 @@ describe('getAppliedTypes', () => {
 
 	test('ignora flags antigas (isMocked, isTransformed, mockLatencyMs) — sem derivação legada', () => {
 		// Sem appliedTypes, não importa se isMocked está true: tratamos como proxy.
-		expect(
-			getAppliedTypes(makeRequest({ isMocked: true, mockLatencyMs: 500 })),
-		).toEqual(['proxy']);
+		expect(getAppliedTypes(makeRequest({ isMocked: true, mockLatencyMs: 500 }))).toEqual(['proxy']);
 		expect(getAppliedTypes(makeRequest({ isTransformed: true }))).toEqual(['proxy']);
 	});
 });

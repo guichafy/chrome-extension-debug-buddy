@@ -17,15 +17,11 @@ describe('recorder bootstrap phase', () => {
 		});
 		const session = await sessionStore.get(id);
 		expect(session).not.toBeNull();
-		// biome-ignore lint/style/noNonNullAssertion: teste — already asserted not null
 		expect(session!.detectionPhases).toHaveLength(1);
-		// biome-ignore lint/style/noNonNullAssertion: teste — already asserted not null
 		const phase = session!.detectionPhases[0];
 		expect(phase.kind).toBe('bootstrap');
 		expect(phase.id).toBe(`bootstrap-${id}`);
-		// biome-ignore lint/style/noNonNullAssertion: teste — already asserted not null
 		expect(phase.startTimestamp).toBe(session!.startedAt);
-		// biome-ignore lint/style/noNonNullAssertion: teste — already asserted not null
 		expect(phase.endTimestamp).toBe(session!.startedAt);
 		expect(phase.pages).toHaveLength(0);
 	});
@@ -50,9 +46,7 @@ describe('recorder bootstrap phase', () => {
 		});
 		await recorder._flushForTests(id);
 		const s = await sessionStore.get(id);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(s!.detectionPhases).toHaveLength(1);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		const phase = s!.detectionPhases[0];
 		expect(phase.kind).toBe('detected');
 		expect(phase.pages).toHaveLength(1);
@@ -61,7 +55,6 @@ describe('recorder bootstrap phase', () => {
 		// Mantém o id bootstrap para que eventos já indexados pelo phaseId
 		// continuem ligados à fase correta após a promoção.
 		expect(phase.id).toBe(`bootstrap-${id}`);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(phase.startTimestamp).toBe(s!.startedAt);
 		expect(phase.endTimestamp).toBe(t);
 	});
@@ -99,11 +92,8 @@ describe('recorder bootstrap phase', () => {
 		});
 		await recorder._flushForTests(id);
 		const s = await sessionStore.get(id);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(s!.detectionPhases).toHaveLength(2);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(s!.detectionPhases[0].kind).toBe('detected');
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(s!.detectionPhases[1].kind).toBe('detected');
 	});
 
@@ -141,14 +131,11 @@ describe('recorder bootstrap phase', () => {
 
 		await recorder._flushForTests(id);
 		const s = await sessionStore.get(id);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		const consoleEvents = s!.events.filter((e) => e.type === 'console');
 		expect(consoleEvents).toHaveLength(1);
 		expect(consoleEvents[0].phaseId).toBe(`bootstrap-${id}`);
 		// A phase é a mesma após promoção
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(s!.detectionPhases[0].id).toBe(`bootstrap-${id}`);
-		// biome-ignore lint/style/noNonNullAssertion: teste — sessão recém-criada
 		expect(s!.detectionPhases[0].kind).toBe('detected');
 	});
 });

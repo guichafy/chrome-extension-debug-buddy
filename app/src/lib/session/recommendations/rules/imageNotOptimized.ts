@@ -25,7 +25,8 @@ const rule: Rule = (ev) => {
 			'content-length': String(length),
 			accept: accept || 'absent',
 		},
-		suggestion: 'Sirva WebP/AVIF para clientes modernos — economia típica de 30-50%. Verifique `Accept` do cliente real antes de migrar.',
+		suggestion:
+			'Sirva WebP/AVIF para clientes modernos — economia típica de 30-50%. Verifique `Accept` do cliente real antes de migrar.',
 	};
 };
 

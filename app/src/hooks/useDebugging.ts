@@ -80,7 +80,9 @@ export function useDebugging() {
 	// Carregar informações da aba alvo do armazenamento
 	const loadTargetTabInfo = useCallback(async () => {
 		try {
-			const result = await chrome.storage.local.get(['targetTabInfo']);
+			const result = (await chrome.storage.local.get(['targetTabInfo'])) as {
+				targetTabInfo?: { id?: number | null; title?: string; url?: string; closed?: boolean };
+			};
 			if (result.targetTabInfo) {
 				setTargetTab({
 					id: typeof result.targetTabInfo.id === 'number' ? result.targetTabInfo.id : null,

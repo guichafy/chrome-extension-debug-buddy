@@ -19,7 +19,12 @@ describe('cors-open rule', () => {
 
 	test('não dispara em ACAO=* com credentials=true (combinação inválida; o navegador rejeita)', () => {
 		const r = corsOpenRule.rule(
-			ev({ responseHeaders: { 'access-control-allow-origin': '*', 'access-control-allow-credentials': 'true' } }),
+			ev({
+				responseHeaders: {
+					'access-control-allow-origin': '*',
+					'access-control-allow-credentials': 'true',
+				},
+			}),
 			{ topFrameUrl: null },
 		);
 		expect(r).toBeNull();

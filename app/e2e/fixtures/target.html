@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-br">
+<html lang="pt-BR">
 	<head>
 		<meta charset="utf-8" />
 		<title>E2E Target</title>
@@ -19,7 +19,7 @@
 
 			// Helper exposto para os specs Phase 8 dispararem fetches sob demanda
 			// e ler o resultado completo (status, body, ok, error) via evaluate.
-			window.runFetch = async function (url, opts) {
+			window.runFetch = async (url, opts) => {
 				try {
 					const resp = await fetch(url, opts);
 					let body = null;

@@ -19,7 +19,12 @@ describe('csp-missing rule', () => {
 
 	test('não dispara com content-security-policy presente', () => {
 		const r = cspMissingRule.rule(
-			ev({ responseHeaders: { 'content-type': 'text/html', 'content-security-policy': "default-src 'self'" } }),
+			ev({
+				responseHeaders: {
+					'content-type': 'text/html',
+					'content-security-policy': "default-src 'self'",
+				},
+			}),
 			{ topFrameUrl: null },
 		);
 		expect(r).toBeNull();
@@ -27,14 +32,21 @@ describe('csp-missing rule', () => {
 
 	test('não dispara com report-only', () => {
 		const r = cspMissingRule.rule(
-			ev({ responseHeaders: { 'content-type': 'text/html', 'content-security-policy-report-only': "default-src 'self'" } }),
+			ev({
+				responseHeaders: {
+					'content-type': 'text/html',
+					'content-security-policy-report-only': "default-src 'self'",
+				},
+			}),
 			{ topFrameUrl: null },
 		);
 		expect(r).toBeNull();
 	});
 
 	test('não dispara em response não-HTML', () => {
-		const r = cspMissingRule.rule(ev({ responseHeaders: { 'content-type': 'application/json' } }), { topFrameUrl: null });
+		const r = cspMissingRule.rule(ev({ responseHeaders: { 'content-type': 'application/json' } }), {
+			topFrameUrl: null,
+		});
 		expect(r).toBeNull();
 	});
 

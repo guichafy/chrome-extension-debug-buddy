@@ -12,11 +12,7 @@ import { cn } from '@/lib/utils';
 import type { ActionType } from '@/types/rules';
 
 export type RulesSortOption =
-	| 'priority_asc'
-	| 'updated_desc'
-	| 'updated_asc'
-	| 'name_asc'
-	| 'status_active_first';
+	'priority_asc' | 'updated_desc' | 'updated_asc' | 'name_asc' | 'status_active_first';
 
 // Métodos HTTP exibidos como chips de filtro multi-seleção. 'ANY' representa
 // regras sem restrição de método (sem MethodMatcher habilitado ou com método

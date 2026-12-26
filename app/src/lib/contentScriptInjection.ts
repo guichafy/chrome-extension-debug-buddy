@@ -20,9 +20,9 @@ export interface ContentScriptFile {
 // Espelha exatamente o que o manifest declara em content_scripts. Mantemos a
 // lista aqui para que a injeção manual seja simétrica.
 export const CONTENT_SCRIPT_FILES: ContentScriptFile[] = [
-	{ file: 'probe-main.js', world: 'MAIN' },
-	{ file: 'probe-bridge.js', world: 'ISOLATED' },
-	{ file: 'rrweb-recorder.js', world: 'ISOLATED' },
+	{ file: 'probe-main.js', world: 'MAIN' as chrome.scripting.ExecutionWorld },
+	{ file: 'probe-bridge.js', world: 'ISOLATED' as chrome.scripting.ExecutionWorld },
+	{ file: 'rrweb-recorder.js', world: 'ISOLATED' as chrome.scripting.ExecutionWorld },
 ];
 
 export interface InjectionDeps {

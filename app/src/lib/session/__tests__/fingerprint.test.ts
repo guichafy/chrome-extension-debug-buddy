@@ -7,11 +7,7 @@ const fp = (): EnvironmentFingerprint => ({
 	isProductionBuild: false,
 });
 
-const page = (
-	url: string,
-	ts: number,
-	techs: PageDetection['techs'] = [],
-): PageDetection => ({
+const page = (url: string, ts: number, techs: PageDetection['techs'] = []): PageDetection => ({
 	url,
 	timestamp: ts,
 	fingerprint: fp(),
@@ -38,7 +34,9 @@ describe('pageDetectionsHaveSameTechs', () => {
 
 	it('retorna false quando techs diferem', () => {
 		const a = page('https://x/', 1, [{ name: 'React', cats: [12], confidence: 100, evidence: [] }]);
-		const b = page('https://y/', 2, [{ name: 'Angular', cats: [12], confidence: 100, evidence: [] }]);
+		const b = page('https://y/', 2, [
+			{ name: 'Angular', cats: [12], confidence: 100, evidence: [] },
+		]);
 		expect(pageDetectionsHaveSameTechs(a, b)).toBe(false);
 	});
 

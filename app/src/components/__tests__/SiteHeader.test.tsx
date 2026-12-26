@@ -38,9 +38,7 @@ vi.mock('../ui/lucide-icon', () => ({
 
 vi.mock('../ui/tooltip', () => ({
 	Tooltip: ({ children }: any) => <div data-testid="tooltip">{children}</div>,
-	TooltipTrigger: ({ asChild, children }: any) => (
-		<div data-testid="tooltip-trigger">{children}</div>
-	),
+	TooltipTrigger: ({ children }: any) => <div data-testid="tooltip-trigger">{children}</div>,
 	TooltipContent: ({ side, children }: any) => (
 		<div data-testid="tooltip-content" data-side={side}>
 			{children}
@@ -65,7 +63,7 @@ vi.mock('../recording/RecordingToggle', () => ({
 
 vi.mock('../ui/sheet', () => ({
 	Sheet: ({ children }: any) => <div data-testid="sheet">{children}</div>,
-	SheetTrigger: ({ asChild, children }: any) => <div data-testid="sheet-trigger">{children}</div>,
+	SheetTrigger: ({ children }: any) => <div data-testid="sheet-trigger">{children}</div>,
 	SheetContent: ({ children }: any) => <div data-testid="sheet-content">{children}</div>,
 	SheetHeader: ({ children, className }: any) => (
 		<div data-testid="sheet-header" className={className}>

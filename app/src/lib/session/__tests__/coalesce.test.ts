@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { tryCoalesceConsole } from '../coalesce';
 import type { SessionEvent } from '../types';
 
-const ce = (overrides: Partial<Extract<SessionEvent, { type: 'console' }>> = {}): Extract<SessionEvent, { type: 'console' }> => ({
+const ce = (
+	overrides: Partial<Extract<SessionEvent, { type: 'console' }>> = {},
+): Extract<SessionEvent, { type: 'console' }> => ({
 	type: 'console',
 	timestamp: 0,
 	phaseId: 'p1',

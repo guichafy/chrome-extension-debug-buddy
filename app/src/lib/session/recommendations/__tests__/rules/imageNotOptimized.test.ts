@@ -23,7 +23,10 @@ describe('image-not-optimized rule', () => {
 
 	test('dispara em JPEG > 500KB sem accept (evidence sinaliza absent)', () => {
 		const r = imageNotOptimizedRule.rule(
-			ev({ url: 'https://example.com/p.jpg', responseHeaders: { 'content-type': 'image/jpeg', 'content-length': String(800 * 1024) } }),
+			ev({
+				url: 'https://example.com/p.jpg',
+				responseHeaders: { 'content-type': 'image/jpeg', 'content-length': String(800 * 1024) },
+			}),
 			{ topFrameUrl: null },
 		);
 		expect(r).not.toBeNull();
@@ -32,7 +35,9 @@ describe('image-not-optimized rule', () => {
 
 	test('não dispara em image/webp', () => {
 		const r = imageNotOptimizedRule.rule(
-			ev({ responseHeaders: { 'content-type': 'image/webp', 'content-length': String(800 * 1024) } }),
+			ev({
+				responseHeaders: { 'content-type': 'image/webp', 'content-length': String(800 * 1024) },
+			}),
 			{ topFrameUrl: null },
 		);
 		expect(r).toBeNull();

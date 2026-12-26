@@ -493,7 +493,9 @@ async function persistSessionMarker(): Promise<void> {
 
 async function loadSessionMarker(): Promise<void> {
 	try {
-		const result = await chrome.storage.local.get(['sessionMarker']);
+		const result = (await chrome.storage.local.get(['sessionMarker'])) as {
+			sessionMarker?: SessionMarker;
+		};
 		if (result.sessionMarker) {
 			sessionMarker = result.sessionMarker;
 		}
@@ -2406,7 +2408,7 @@ async function startDebugging(specificTabId: number | null = null): Promise<bool
 	}
 
 	// Get rules from storage
-	const result = await chrome.storage.local.get(['rules']);
+	const result = (await chrome.storage.local.get(['rules'])) as { rules?: Rule[] };
 	rules = result.rules || [];
 
 	// Log the loaded rules (even if there are none)
@@ -3003,7 +3005,7 @@ async function handleRequestPaused(params: any): Promise<void> {
 			// Estado inválido do pipeline: chain casou (plan.length > 0) mas
 			// executeChain retornou sem terminal nem release de CDP — não é o
 			// fluxo normal. Em vez de fabricar pass-through silencioso (que
-			// esconderia o bug — vide CLAUDE.md "no fallbacks"), lançamos erro.
+			// esconderia o bug — vide AGENTS.md / ADR-0004 "no fallbacks"), lançamos erro.
 			// O outer catch em debuggerEventListener fail-requesta com
 			// errorReason='Failed' (visível na UI) e loga o stack.
 			throw new Error(

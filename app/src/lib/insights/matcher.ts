@@ -1,11 +1,5 @@
 import { expandVersion } from './pattern';
-import type {
-	CompiledPattern,
-	CompiledTech,
-	MatchResult,
-	Signal,
-	SignalKind,
-} from './types';
+import type { CompiledPattern, CompiledTech, MatchResult, Signal, SignalKind } from './types';
 
 function buildResult(
 	signal: SignalKind,
@@ -49,10 +43,7 @@ function matchKeyValue(
 	return null;
 }
 
-export function matchTechAgainstSignal(
-	tech: CompiledTech,
-	signal: Signal,
-): MatchResult | null {
+export function matchTechAgainstSignal(tech: CompiledTech, signal: Signal): MatchResult | null {
 	const pat = tech.patterns;
 	switch (signal.kind) {
 		case 'header': {

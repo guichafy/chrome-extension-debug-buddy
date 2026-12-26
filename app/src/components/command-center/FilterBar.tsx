@@ -109,6 +109,7 @@ export function FilterBar({ filters, onFiltersChange, requests }: FilterBarProps
 		<div className="flex w-full flex-col gap-2">
 			<Popover open={open} onOpenChange={setOpen}>
 				<PopoverAnchor asChild>
+					{/* biome-ignore lint/a11y/noStaticElementInteractions: container delega clique ao input interno de filtro */}
 					<div
 						ref={rootRef}
 						className={cn(

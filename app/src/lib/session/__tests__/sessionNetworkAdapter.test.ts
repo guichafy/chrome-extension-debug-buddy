@@ -210,5 +210,4 @@ describe('applyBodyPolicy', () => {
 		);
 		expect(vnd.response?.body).toBe('{"data":{}}');
 	});
-
 });

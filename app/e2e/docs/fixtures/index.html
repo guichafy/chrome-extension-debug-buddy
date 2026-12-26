@@ -32,7 +32,7 @@
 			}
 
 			// Exposto para o spec disparar o tráfego da loja sob demanda.
-			window.loadStore = async function () {
+			window.loadStore = async () => {
 				const products = await call('/api/products');
 				if (products?.ok) {
 					const data = await products.json();

@@ -12,11 +12,7 @@ describe('groupTechsByCategory', () => {
 	});
 
 	test('uses primary category (cats[0]) of each tech', () => {
-		const techs = [
-			hit('A', [12, 22]),
-			hit('B', [12]),
-			hit('C', [10]),
-		];
+		const techs = [hit('A', [12, 22]), hit('B', [12]), hit('C', [10])];
 		const groups = groupTechsByCategory(techs);
 		const cat12 = groups.find((g) => g.categoryId === 12);
 		expect(cat12?.techs.map((t) => t.name).sort()).toEqual(['A', 'B']);
@@ -32,11 +28,7 @@ describe('groupTechsByCategory', () => {
 	});
 
 	test('sorts techs within group by confidence desc', () => {
-		const techs = [
-			hit('Low', [12], 30),
-			hit('High', [12], 90),
-			hit('Med', [12], 60),
-		];
+		const techs = [hit('Low', [12], 30), hit('High', [12], 90), hit('Med', [12], 60)];
 		const groups = groupTechsByCategory(techs);
 		expect(groups[0].techs.map((t) => t.name)).toEqual(['High', 'Med', 'Low']);
 	});

@@ -20,8 +20,7 @@ describe('redactConsoleArgs', () => {
 	});
 
 	it('redige JWT em description', () => {
-		const jwt =
-			'eyJabcdefghij.eyJklmnopqrst.signed1234567890_abcdefghij1234567890_abcdefghij';
+		const jwt = 'eyJabcdefghij.eyJklmnopqrst.signed1234567890_abcdefghij1234567890_abcdefghij';
 		const out = redactConsoleArgs([arg(`bearer ${jwt}`)], DEFAULT_REDACTION_CONFIG);
 		expect(out[0].description).toContain('[REDACTED]');
 		expect(out[0].description).not.toContain(jwt);

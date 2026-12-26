@@ -20,7 +20,9 @@ function makeRule(i: number, overrides: Partial<Rule> = {}): Rule {
 
 function makeOrderById(rules: Rule[]): Map<string, number> {
 	const map = new Map<string, number>();
-	rules.forEach((rule, index) => map.set(rule.id, index + 1));
+	rules.forEach((rule, index) => {
+		map.set(rule.id, index + 1);
+	});
 	return map;
 }
 

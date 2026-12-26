@@ -134,7 +134,10 @@ describe('Scorer — implications integration', () => {
 		const php = makeTech({ name: 'PHP', cats: [27] });
 		const s = new Scorer([wp, php]);
 		s.pushSignals([{ kind: 'scriptSrc', value: '/wp-content/themes/x.js' }]);
-		const names = s.snapshot().map((h) => h.name).sort();
+		const names = s
+			.snapshot()
+			.map((h) => h.name)
+			.sort();
 		expect(names).toEqual(['PHP', 'WordPress']);
 		const phpHit = s.snapshot().find((h) => h.name === 'PHP');
 		expect(phpHit?.implied).toBe(true);

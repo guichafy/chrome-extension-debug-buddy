@@ -114,6 +114,7 @@ export function RecordingToggle({ tabId, interceptionActive }: Props) {
 							<div className="flex items-center gap-2">
 								{switchEl}
 								<span
+									role="status"
 									className="font-mono text-muted-foreground text-xs tabular-nums"
 									aria-label={t('recording.statusAriaLabel', {
 										size: formatBytes(status.sizeBytes),

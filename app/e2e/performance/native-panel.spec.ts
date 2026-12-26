@@ -48,7 +48,7 @@ async function nativeCapture(target: Page, options: Page, seq: number) {
 }
 
 test('Side Panel nativo: mensagens ao vivo e resync de IDB após fechar/reabrir', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	test.setTimeout(120_000);
 	const fixture = await startRecordingFixture();

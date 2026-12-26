@@ -75,18 +75,13 @@ describe('matchTechAgainstSignal — string-typed signals', () => {
 		const tech = makeTech({
 			patterns: { scriptSrc: [parsePattern('foo'), parsePattern('bar')] },
 		});
-		expect(
-			matchTechAgainstSignal(tech, { kind: 'scriptSrc', value: 'https://baz.js' }),
-		).toBeNull();
+		expect(matchTechAgainstSignal(tech, { kind: 'scriptSrc', value: 'https://baz.js' })).toBeNull();
 	});
 
 	test('returns first matching pattern when multiple defined', () => {
 		const tech = makeTech({
 			patterns: {
-				scriptSrc: [
-					parsePattern('foo\\;confidence:30'),
-					parsePattern('jquery\\;confidence:80'),
-				],
+				scriptSrc: [parsePattern('foo\\;confidence:30'), parsePattern('jquery\\;confidence:80')],
 			},
 		});
 		const r = matchTechAgainstSignal(tech, {
@@ -113,7 +108,11 @@ describe('matchTechAgainstSignal — cookie', () => {
 		const tech = makeTech({
 			patterns: { cookies: { wordpress_test_cookie: parsePattern('') } },
 		});
-		const sig: Signal = { kind: 'cookie', name: 'wordpress_test_cookie', value: 'WP%20Cookie%20check' };
+		const sig: Signal = {
+			kind: 'cookie',
+			name: 'wordpress_test_cookie',
+			value: 'WP%20Cookie%20check',
+		};
 		expect(matchTechAgainstSignal(tech, sig)).not.toBeNull();
 	});
 });

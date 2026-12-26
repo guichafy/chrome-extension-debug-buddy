@@ -76,7 +76,7 @@ async function assertPagedBody(harness: BodyTypesHarness, fixture: BodyTypesFixt
 
 for (const fixture of [plain, largeHtml, noMimeJson]) {
 	test(`BodyViewer real: ${fixture.name}, blocos e exportação integral / 1k`, async ({
-		browserName,
+		browserName: _browserName,
 	}, testInfo) => {
 		await withBodyTypes(testInfo, [fixture], async (harness) => {
 			for (let cycle = 0; cycle < 3; cycle++) {
@@ -105,7 +105,9 @@ for (const fixture of [plain, largeHtml, noMimeJson]) {
 	});
 }
 
-test('BodyViewer real: HTML pequeno em iframe sandbox / 1k', async ({ browserName }, testInfo) => {
+test('BodyViewer real: HTML pequeno em iframe sandbox / 1k', async ({
+	browserName: _browserName,
+}, testInfo) => {
 	await withBodyTypes(testInfo, [smallHtml], async (harness) => {
 		const { page } = harness;
 		for (let cycle = 0; cycle < 3; cycle++) {
@@ -129,7 +131,7 @@ test('BodyViewer real: HTML pequeno em iframe sandbox / 1k', async ({ browserNam
 });
 
 test('BodyViewer real: JSON inválido mantém erro e texto original / 1k', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	await withBodyTypes(testInfo, [invalidJson], async (harness) => {
 		for (let cycle = 0; cycle < 3; cycle++) {
@@ -143,7 +145,7 @@ test('BodyViewer real: JSON inválido mantém erro e texto original / 1k', async
 });
 
 test('BodyViewer real: motivo de body indisponível permanece visível / 1k', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	await withBodyTypes(testInfo, [unavailable], async (harness) => {
 		for (let cycle = 0; cycle < 3; cycle++) {
@@ -166,7 +168,7 @@ test('BodyViewer real: motivo de body indisponível permanece visível / 1k', as
 });
 
 test('BodyViewer real: imagem PNG decodificada pelo browser / 1k', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	await withBodyTypes(testInfo, [image], async (harness) => {
 		for (let cycle = 0; cycle < 3; cycle++) {
@@ -187,7 +189,7 @@ test('BodyViewer real: imagem PNG decodificada pelo browser / 1k', async ({
 });
 
 test('BodyViewer real: JSON esparso e denso de exatamente 1MiB / 1k', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	const sparse: BodyTypesFixture = {
 		name: 'json-sparse',
@@ -215,7 +217,7 @@ test('BodyViewer real: JSON esparso e denso de exatamente 1MiB / 1k', async ({
 });
 
 test('BodyViewer real: fechar, trocar rota e recarregar preservam captura / 1k', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	await withBodyTypes(testInfo, [plain], async (harness) => {
 		const { page } = harness;
@@ -241,7 +243,7 @@ test('BodyViewer real: fechar, trocar rota e recarregar preservam captura / 1k',
 });
 
 test('BodyViewer real: entrypoint sidepanel.html em aba de 480px, sem host nativo / 1k', async ({
-	browserName,
+	browserName: _browserName,
 }, testInfo) => {
 	await withBodyTypes(
 		testInfo,

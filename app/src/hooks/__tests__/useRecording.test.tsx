@@ -125,9 +125,9 @@ describe('useRecording', () => {
 		await waitFor(() => expect(result.current.status.active).toBe(false));
 
 		const callsBefore = sendMessageMock.mock.calls.length;
-		listeners.forEach((cb) =>
-			cb({ action: 'recordingStateChanged', tabId: 99, active: true, sessionId: 'sess_other' }),
-		);
+		listeners.forEach((cb) => {
+			cb({ action: 'recordingStateChanged', tabId: 99, active: true, sessionId: 'sess_other' });
+		});
 		// Aguarda um tick — refresh nao deve ser chamado para tabId=99 quando o
 		// hook esta montado para tabId=7.
 		await new Promise((r) => setTimeout(r, 50));
@@ -167,9 +167,9 @@ describe('useRecording', () => {
 			sizeBytes: 100,
 			durationMs: 50,
 		});
-		listeners.forEach((cb) =>
-			cb({ action: 'recordingStateChanged', tabId: 7, active: true, sessionId: 'sess_x' }),
-		);
+		listeners.forEach((cb) => {
+			cb({ action: 'recordingStateChanged', tabId: 7, active: true, sessionId: 'sess_x' });
+		});
 
 		await waitFor(() => expect(result.current.status.active).toBe(true));
 	});

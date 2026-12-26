@@ -6,12 +6,7 @@
 // probe não precisa do dado.
 
 import { parsePattern } from '../pattern';
-import type {
-	CompiledDomRule,
-	CompiledPattern,
-	CompiledTech,
-	ImpliedRef,
-} from '../types';
+import type { CompiledDomRule, CompiledPattern, CompiledTech, ImpliedRef } from '../types';
 
 export interface RawTechBase {
 	cats: number[];
@@ -40,9 +35,7 @@ function makeSafeParse(logPrefix: string): SafeParse {
 		try {
 			return parsePattern(raw);
 		} catch (err) {
-			console.warn(
-				`${logPrefix} regex inválida descartada: '${raw}' — ${(err as Error).message}`,
-			);
+			console.warn(`${logPrefix} regex inválida descartada: '${raw}' — ${(err as Error).message}`);
 			return null;
 		}
 	};

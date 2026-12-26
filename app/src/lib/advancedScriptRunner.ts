@@ -13,9 +13,7 @@
 
 import { i18n } from '@/i18n/instance';
 
-export type AdvancedScriptResult =
-	| { ok: true; output: unknown }
-	| { ok: false; error: string };
+export type AdvancedScriptResult = { ok: true; output: unknown } | { ok: false; error: string };
 
 interface SandboxRequest {
 	id: string;
@@ -48,7 +46,6 @@ function newRequestId(): string {
 function canUseDirectEval(): boolean {
 	if (detectedDirectEval !== null) return detectedDirectEval;
 	try {
-		// biome-ignore lint/suspicious/noFunctionConstructor: detecção intencional
 		const fn = new Function('return 1');
 		fn();
 		detectedDirectEval = true;
@@ -59,8 +56,7 @@ function canUseDirectEval(): boolean {
 }
 
 function getSandboxUrl(): string | null {
-	const c = (globalThis as { chrome?: { runtime?: { getURL?: (path: string) => string } } })
-		.chrome;
+	const c = (globalThis as { chrome?: { runtime?: { getURL?: (path: string) => string } } }).chrome;
 	if (c?.runtime?.getURL) {
 		try {
 			return c.runtime.getURL('sandbox.html');
@@ -108,7 +104,6 @@ function runDirect(script: string, response: unknown): Promise<AdvancedScriptRes
 	return new Promise((resolve) => {
 		let fn: (response: unknown) => unknown;
 		try {
-			// biome-ignore lint/suspicious/noFunctionConstructor: avaliação intencional do script do usuário
 			fn = new Function('response', script) as (response: unknown) => unknown;
 		} catch (err) {
 			resolve({

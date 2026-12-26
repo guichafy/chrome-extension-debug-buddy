@@ -18,17 +18,23 @@ describe('large-payload rule', () => {
 	});
 
 	test('não dispara quando query tem ?page=', () => {
-		const r = largePayloadRule.rule(ev({ url: 'https://example.com/api/data?page=1' }), { topFrameUrl: null });
+		const r = largePayloadRule.rule(ev({ url: 'https://example.com/api/data?page=1' }), {
+			topFrameUrl: null,
+		});
 		expect(r).toBeNull();
 	});
 
 	test('não dispara quando query tem ?cursor=', () => {
-		const r = largePayloadRule.rule(ev({ url: 'https://example.com/api/data?cursor=abc' }), { topFrameUrl: null });
+		const r = largePayloadRule.rule(ev({ url: 'https://example.com/api/data?cursor=abc' }), {
+			topFrameUrl: null,
+		});
 		expect(r).toBeNull();
 	});
 
 	test('não dispara abaixo de 1 MB', () => {
-		const r = largePayloadRule.rule(ev({ responseHeaders: { 'content-length': '1024' } }), { topFrameUrl: null });
+		const r = largePayloadRule.rule(ev({ responseHeaders: { 'content-length': '1024' } }), {
+			topFrameUrl: null,
+		});
 		expect(r).toBeNull();
 	});
 });

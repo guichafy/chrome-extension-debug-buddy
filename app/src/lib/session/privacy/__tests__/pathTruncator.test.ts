@@ -16,9 +16,7 @@ describe('truncatePath', () => {
 		expect(truncatePath('C:\\Users\\carol\\Documents\\app.ts')).toBe(
 			'C:\\Users\\<u>\\Documents\\app.ts',
 		);
-		expect(truncatePath('C:/Users/dave/Documents/app.ts')).toBe(
-			'C:/Users/<u>/Documents/app.ts',
-		);
+		expect(truncatePath('C:/Users/dave/Documents/app.ts')).toBe('C:/Users/<u>/Documents/app.ts');
 	});
 
 	it('passthrough quando não há match', () => {
@@ -27,4 +25,3 @@ describe('truncatePath', () => {
 		expect(truncatePath('')).toBe('');
 	});
 });
-

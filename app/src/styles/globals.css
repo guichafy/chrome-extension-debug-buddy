@@ -184,13 +184,15 @@
 @keyframes pending-row-breath {
 	0%,
 	100% {
-		box-shadow: inset 4px 0 0 var(--color-warning), inset 0 0 0 1px
-			color-mix(in oklch, var(--color-warning) 18%, transparent);
+		box-shadow:
+			inset 4px 0 0 var(--color-warning),
+			inset 0 0 0 1px color-mix(in oklch, var(--color-warning) 18%, transparent);
 		background-color: color-mix(in oklch, var(--color-warning) 6%, transparent);
 	}
 	50% {
-		box-shadow: inset 4px 0 0 var(--color-warning), inset 0 0 0 1px
-			color-mix(in oklch, var(--color-warning) 38%, transparent);
+		box-shadow:
+			inset 4px 0 0 var(--color-warning),
+			inset 0 0 0 1px color-mix(in oklch, var(--color-warning) 38%, transparent);
 		background-color: color-mix(in oklch, var(--color-warning) 12%, transparent);
 	}
 }

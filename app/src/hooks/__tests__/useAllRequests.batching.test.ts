@@ -54,7 +54,9 @@ beforeEach(() => {
 	vi.mocked(chrome.runtime.onMessage.removeListener).mockImplementation((listener) => {
 		listeners.delete(listener as Listener);
 	});
-	vi.mocked(chrome.runtime.sendMessage).mockResolvedValue({ success: true });
+	vi.mocked(
+		chrome.runtime.sendMessage as (...args: unknown[]) => Promise<unknown>,
+	).mockResolvedValue({ success: true });
 });
 
 afterEach(() => {

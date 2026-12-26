@@ -52,15 +52,9 @@
 			}
 		],
 		[
-			"@semantic-release/npm",
-			{
-				"npmPublish": false
-			}
-		],
-		[
 			"@semantic-release/exec",
 			{
-				"prepareCmd": "node scripts/sync-manifest-version.mjs ${nextRelease.version}",
+				"prepareCmd": "npm version --no-git-tag-version --allow-same-version ${nextRelease.version} && node scripts/sync-manifest-version.mjs ${nextRelease.version}",
 				"publishCmd": "node scripts/notify-release-published.mjs ${nextRelease.version} ${nextRelease.channel || 'stable'}"
 			}
 		],

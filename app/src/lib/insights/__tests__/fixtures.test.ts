@@ -14,7 +14,10 @@ interface Fixture {
 function runFixture(fixture: Fixture): string[] {
 	const s = new Scorer(COMPILED_CATALOG);
 	s.pushSignals(fixture.signals);
-	return s.snapshot().map((h) => h.name).sort();
+	return s
+		.snapshot()
+		.map((h) => h.name)
+		.sort();
 }
 
 describe('fixtures — WordPress', () => {

@@ -8,15 +8,14 @@ export interface NativePanelContext {
 	tabId: number;
 }
 
-/** API de Chrome 116+, ausente na versão antiga de @types/chrome do projeto. */
 export async function nativePanelContexts(page: Page): Promise<NativePanelContext[]> {
-	return page.evaluate(() => {
-		const runtime = chrome.runtime as typeof chrome.runtime & {
-			getContexts(filter: { contextTypes: string[] }): Promise<NativePanelContext[]>;
-		};
-		if (typeof runtime.getContexts !== 'function')
+	return page.evaluate(async () => {
+		if (typeof chrome.runtime.getContexts !== 'function')
 			throw new Error('Chrome sem runtime.getContexts');
-		return runtime.getContexts({ contextTypes: ['SIDE_PANEL'] });
+		const contexts = await chrome.runtime.getContexts({
+			contextTypes: ['SIDE_PANEL' as chrome.runtime.ContextType],
+		});
+		return contexts as unknown as NativePanelContext[];
 	});
 }
 

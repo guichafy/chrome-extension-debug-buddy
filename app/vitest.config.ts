@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
 import path from 'path';
-import { rrwebPlayerRawResolver } from './vite-plugins/rrwebPlayerRawResolver';
+import { rrwebPlayerRawResolver } from './vite-plugins/rrwebPlayerRawResolver.ts';
+
+const rootDir = import.meta.dirname;
 
 export default defineConfig({
 	test: {
@@ -14,9 +16,9 @@ export default defineConfig({
 	},
 	resolve: {
 		alias: {
-			'@': path.resolve(__dirname, 'src'),
+			'@': path.resolve(rootDir, 'src'),
 		},
 	},
-	plugins: [rrwebPlayerRawResolver(__dirname)],
+	plugins: [rrwebPlayerRawResolver(rootDir)],
 });
 

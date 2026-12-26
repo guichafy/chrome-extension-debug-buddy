@@ -70,9 +70,7 @@ describe('ensureContentScriptsInjected', () => {
 			throw new Error('Could not establish connection.');
 		});
 		const executeScript = vi.fn(async () => {
-			throw new Error(
-				'Cannot access a chrome:// URL',
-			) as Error & { code?: string };
+			throw new Error('Cannot access a chrome:// URL') as Error & { code?: string };
 		});
 		const deps = makeDeps({ sendMessage, executeScript });
 

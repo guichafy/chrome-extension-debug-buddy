@@ -84,7 +84,9 @@ describe('viewer.html exportado — conteúdo gravado não injeta script', () =>
 
 	it('SESSION embutido faz round-trip exato (</script>, U+2028, U+2029)', async () => {
 		const session = maliciousSession();
-		const win = (await renderExportedViewer(session)) as Window & { eval: (src: string) => unknown };
+		const win = (await renderExportedViewer(session)) as Window & {
+			eval: (src: string) => unknown;
+		};
 		expect(win.eval('SESSION')).toEqual(JSON.parse(JSON.stringify(session)));
 	});
 

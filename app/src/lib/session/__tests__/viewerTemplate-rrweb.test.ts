@@ -3,7 +3,9 @@ import { buildViewerHtml } from '../viewerTemplate';
 
 describe('buildViewerHtml — Phase 2', () => {
 	it('embute o JSON da session', () => {
-		const html = buildViewerHtml('{"id":"sess_test","rrwebEvents":[{"type":4,"timestamp":1,"data":{}}]}');
+		const html = buildViewerHtml(
+			'{"id":"sess_test","rrwebEvents":[{"type":4,"timestamp":1,"data":{}}]}',
+		);
 		expect(html).toContain('"sess_test"');
 		expect(html).toContain('rrwebEvents');
 	});

@@ -13,9 +13,7 @@ export function mergeHits(
 	incoming: TechHit[],
 	compiledByName: Map<string, CompiledTech>,
 ): TechHit[] {
-	const map = new Map<string, TechHit>(
-		existing.map((h) => [h.name, cloneHit(h)]),
-	);
+	const map = new Map<string, TechHit>(existing.map((h) => [h.name, cloneHit(h)]));
 	for (const inc of incoming) {
 		const ex = map.get(inc.name);
 		if (!ex) {

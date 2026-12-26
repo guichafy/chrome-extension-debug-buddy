@@ -16,7 +16,8 @@ const rule: Rule = (ev) => {
 		host: u.host,
 		summary: `HTTPS sem HSTS: ${u.host}`,
 		evidence: { 'strict-transport-security': 'absent' },
-		suggestion: 'Adicione `Strict-Transport-Security: max-age=31536000; includeSubDomains` para forçar HTTPS.',
+		suggestion:
+			'Adicione `Strict-Transport-Security: max-age=31536000; includeSubDomains` para forçar HTTPS.',
 	};
 };
 
