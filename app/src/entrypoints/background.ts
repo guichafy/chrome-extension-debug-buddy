@@ -1938,20 +1938,21 @@ const handleGetLiveSnapshot: ActionHandler = (message, _sender, sendResponse) =>
 
 const handleGetRecordingStatus: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async (msg) => {
-		const session = await recorder.getActiveByTab(msg.tabId as number);
+		const tabId = msg.tabId as number;
+		const pendingStop = await getPendingRecordingStop(tabId);
+		if (pendingStop) {
+			return { ok: false, active: false, sessionId: pendingStop.id, reason: 'stop_pending' };
+		}
+		const session = await recorder.getActiveByTab(tabId);
 		if (!session) {
 			return { ok: true, active: false };
 		}
-		const status = recorder.getRuntimeStatus(session.id);
-		// `status` ser null significa "session existe no IDB mas não no runtime cache"
-		// (post service worker recycle). Devolvemos zeros — UI re-mede no próximo
-		// polling quando runtime for reconstruído pelo próximo addEvent.
+		const status = recorder.getRuntimeStatus(session);
 		return {
 			ok: true,
 			active: true,
 			sessionId: session.id,
-			sizeBytes: status?.sizeBytes ?? 0,
-			durationMs: status?.durationMs ?? 0,
+			...status,
 		};
 	})(message, sender, sendResponse);
 };
@@ -1965,6 +1966,9 @@ const handleDeleteSession: ActionHandler = (message, sender, sendResponse) => {
 		);
 		const session = await sessionStore.get(sessionId);
 		await recorder.deleteSession(sessionId);
+		if (session && (await getPendingRecordingStop(session.tabId))?.id === sessionId) {
+			await chrome.storage.local.remove(pendingStopKey(session.tabId));
+		}
 		// Excluir durante a gravação também a encerra: a página não deve seguir
 		// capturando para uma sessão que não existe.
 		if (session?.endedAt === null) {
@@ -2535,7 +2539,8 @@ async function tryAutoStartRecording(tabId: number): Promise<boolean> {
 
 // Start debugging
 async function startDebugging(specificTabId: number | null = null): Promise<boolean> {
-	// If already debugging, stop first
+	// Um detach externo ainda pode estar encerrando a gravação anterior.
+	if (externalDetachCleanup) await externalDetachCleanup;
 	if (isDebugging) {
 		await stopDebugging();
 	}
@@ -2573,6 +2578,18 @@ async function startDebugging(specificTabId: number | null = null): Promise<bool
 
 	if (!tabId) {
 		throw new Error('Não foi possível determinar a aba para depuração');
+	}
+
+	// Após falha persistente no auto-stop, conclui a gravação anterior antes
+	// de anexar. Nunca mistura os eventos de duas análises na mesma sessão.
+	const pendingStop = await getPendingRecordingStop(tabId);
+	if (pendingStop) {
+		const session = await recorder.getActiveByTab(tabId);
+		if (session?.id === pendingStop.id) {
+			await recorder.stopSession(session.id, pendingStop.endedAt);
+		}
+		await chrome.storage.local.remove(pendingStopKey(tabId));
+		broadcastRecordingState({ tabId, active: false, sessionId: pendingStop.id });
 	}
 
 	console.log(`Tentando anexar à aba ${tabId}`);
@@ -2717,6 +2734,26 @@ async function startDebugging(specificTabId: number | null = null): Promise<bool
 }
 
 let externalDetachCleanup: Promise<void> | null = null;
+// Fora do IndexedDB para sobreviver à falha do próprio banco e à reciclagem
+// do worker. Nenhum evento ou conteúdo da sessão vai para storage.local.
+const pendingStopKey = (tabId: number) => `pendingRecordingStop:${tabId}`;
+
+async function getPendingRecordingStop(tabId: number) {
+	const key = pendingStopKey(tabId);
+	const value = (await chrome.storage.local.get([key]))[key];
+	if (value === undefined) return null;
+	if (
+		!value ||
+		typeof value !== 'object' ||
+		!('id' in value) ||
+		typeof value.id !== 'string' ||
+		!('endedAt' in value) ||
+		typeof value.endedAt !== 'number'
+	) {
+		throw new Error(`Invalid pending recording stop for tab ${tabId}`);
+	}
+	return { id: value.id, endedAt: value.endedAt };
+}
 
 function isDebuggerDetachedError(error: unknown): boolean {
 	const message = getErrorMessage(error).toLowerCase();
@@ -2755,7 +2792,22 @@ async function stopRecordingForTab(tabId: number): Promise<void> {
 	const activeSession = await recorder.getActiveByTab(tabId);
 	if (!activeSession) return;
 	await stopCaptureInTab(tabId);
-	await recorder.stopSession(activeSession.id);
+	const endedAt = Date.now();
+	try {
+		await recorder.stopSession(activeSession.id, endedAt);
+	} catch (error) {
+		// O recorder mantém os eventos em cache se o commit falhar. Repetir o
+		// stop idempotente na mesma fila preserva também os eventos sem flush.
+		console.warn(`[session] Repetindo encerramento de ${activeSession.id}:`, error);
+		try {
+			await recorder.stopSession(activeSession.id, endedAt);
+		} catch (retryError) {
+			await chrome.storage.local.set({
+				[pendingStopKey(tabId)]: { id: activeSession.id, endedAt },
+			});
+			throw retryError;
+		}
+	}
 	broadcastRecordingState({ tabId, active: false, sessionId: activeSession.id });
 }
 
@@ -2854,7 +2906,8 @@ async function stopDebugging(): Promise<boolean> {
 		try {
 			await stopRecordingForTab(tabId);
 		} catch (err) {
-			console.warn('[session] auto-stop de gravação falhou:', err);
+			if (stopError === null) stopError = err;
+			console.error('[session] auto-stop de gravação falhou:', err);
 		}
 
 		// Marca flags antes do detach para que o onDetach disparado pelo nosso

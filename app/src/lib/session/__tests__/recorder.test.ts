@@ -269,8 +269,18 @@ describe('recorder', () => {
 		expect(got!.telemetry?.hardLimitReason).toBe('time');
 	});
 
-	it('getRuntimeStatus retorna null quando sessão não está no runtime cache', () => {
-		expect(recorder.getRuntimeStatus('inexistente')).toBeNull();
+	it('getRuntimeStatus reconstrói as métricas de uma sessão sem cache', async () => {
+		const id = await recorder.startSession({
+			tabId: 7,
+			initialUrl: 'https://x/',
+			userAgent: 'test',
+			viewportSize: { w: 800, h: 600 },
+			canvasCaptureEnabled: false,
+		});
+		const session = await sessionStore.get(id);
+		if (!session) throw new Error('Sessão não encontrada');
+		recorder._resetLimitsForTests();
+		expect(recorder.getRuntimeStatus(session).sizeBytes).toBe(JSON.stringify(session).length);
 	});
 
 	it('getRuntimeStatus retorna sizeBytes e durationMs após addEvent', async () => {
@@ -293,10 +303,11 @@ describe('recorder', () => {
 			url: 'https://api/x',
 			status: 200,
 		});
-		const status = recorder.getRuntimeStatus(id);
-		expect(status).not.toBeNull();
-		expect(status!.sizeBytes).toBeGreaterThan(0);
-		expect(status!.durationMs).toBeGreaterThanOrEqual(0);
+		const session = await recorder.getActiveByTab(1);
+		if (!session) throw new Error('Sessão não encontrada');
+		const status = recorder.getRuntimeStatus(session);
+		expect(status.sizeBytes).toBeGreaterThan(0);
+		expect(status.durationMs).toBeGreaterThanOrEqual(0);
 	});
 });
 

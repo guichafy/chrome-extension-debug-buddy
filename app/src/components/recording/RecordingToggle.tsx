@@ -105,6 +105,11 @@ export function RecordingToggle({ tabId, interceptionActive }: Props) {
 				<span className="hidden min-[350px]:inline">{t('recording.label')}</span>
 			</Label>
 
+			{status.stopPending && (
+				<span role="alert" className="text-xs text-destructive">
+					{t('recording.errors.stopFailed')}
+				</span>
+			)}
 			{isRecording ? (
 				<TooltipProvider delayDuration={150}>
 					<Tooltip>
