@@ -215,3 +215,82 @@ describe('persistRequest / patchRequest broadcast ordering', () => {
 		saveSpy.mockRestore();
 	});
 });
+
+describe('falha no auto-stop da gravação', () => {
+	test('persiste o encerramento mesmo se o primeiro stop falhar e permite gravar de novo', async () => {
+		const { bootBackground } = await import('@/test/cdpHarness');
+		const bg = await bootBackground({});
+		const session = await bg.session();
+		if (!session) throw new Error('Sessão não iniciada');
+		const { sessionStore } = await import('@/lib/session/storage');
+		vi.spyOn(bg.recorder, 'stopSession').mockRejectedValueOnce(new Error('falha transitória'));
+		await bg.background._testStopDebugging();
+		expect(bg.attached.size).toBe(0);
+		expect((await sessionStore.get(session.id))?.endedAt).toEqual(expect.any(Number));
+		expect(await bg.session()).toBeNull();
+		expect(bg.broadcasts).toContainEqual(
+			expect.objectContaining({
+				action: 'recordingStateChanged',
+				active: false,
+				sessionId: session.id,
+			}),
+		);
+		await bg.background._testStartDebugging(bg.tabId);
+		expect(await bg.session()).toMatchObject({
+			id: expect.not.stringMatching(session.id),
+			endedAt: null,
+		});
+	});
+
+	test('falha persistente de escrita chega ao chamador mesmo após o detach', async () => {
+		const { bootBackground } = await import('@/test/cdpHarness');
+		const bg = await bootBackground({});
+		const { sessionStore } = await import('@/lib/session/storage');
+		const session = await bg.session();
+		if (!session) throw new Error('Sessão não iniciada');
+		const put = vi.spyOn(sessionStore, 'put').mockRejectedValue(new Error('sem espaço'));
+		expect(await bg.send({ action: 'stopDebugging' })).toMatchObject({
+			success: false,
+			error: expect.stringContaining('sem espaço'),
+		});
+		expect(bg.attached.size).toBe(0);
+		expect(bg.broadcasts).not.toContainEqual(
+			expect.objectContaining({ action: 'recordingStateChanged', active: false }),
+		);
+		expect(await bg.send({ action: 'getRecordingStatus', tabId: bg.tabId })).toMatchObject({
+			ok: false,
+			active: false,
+			sessionId: session.id,
+			reason: 'stop_pending',
+		});
+		const stoppedBy = Date.now();
+		put.mockRestore();
+		// Recria o worker sem os mapas em memória, mantendo os dois storages.
+		vi.resetModules();
+		const restarted = await import('../background');
+		await restarted._testStartDebugging(bg.tabId);
+		expect((await sessionStore.get(session.id))?.endedAt).toBeLessThanOrEqual(stoppedBy);
+		expect(bg.data).not.toHaveProperty(`pendingRecordingStop:${bg.tabId}`);
+		expect(await sessionStore.findActiveByTab(bg.tabId)).toMatchObject({
+			id: expect.not.stringMatching(session.id),
+			endedAt: null,
+		});
+	});
+});
+
+test('falha de limpeza no IndexedDB mantém histórico e marcador no background', async () => {
+	const { bootBackground, responsePaused } = await import('@/test/cdpHarness');
+	const bg = await bootBackground({});
+	await bg.paused(responsePaused());
+	const before = await bg.send({ action: 'getSessionMarker' });
+	const { indexedDBService } = await import('@/lib/indexedDB');
+	vi.spyOn(indexedDBService, 'clearAllRequests').mockRejectedValueOnce(new Error('sem acesso'));
+	expect(await bg.send({ action: 'clearAllRequests' })).toEqual({
+		success: false,
+		error: 'sem acesso',
+	});
+	expect(await bg.send({ action: 'getSessionMarker' })).toEqual(before);
+	expect(await bg.send({ action: 'getAllRequests' })).toEqual({ allRequests: bg.history() });
+	expect(await bg.send({ action: 'clearAllRequests' })).toEqual({ success: true });
+	expect(await indexedDBService.getAllRequests()).toEqual({});
+});

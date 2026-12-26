@@ -27,6 +27,7 @@ const sessions: Translation<typeof source> = {
 		duration: 'Duration',
 		stopHint: 'Click the switch to stop recording.',
 		errors: {
+			stopFailed: 'Recording save failed',
 			noTargetTab: 'No target tab',
 			noActiveSession: 'No active session',
 		},

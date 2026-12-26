@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export interface RecordingStatus {
 	active: boolean;
 	sessionId?: string;
+	stopPending?: boolean;
 	sizeBytes: number;
 	durationMs: number;
 }
@@ -20,14 +21,24 @@ export function useRecording(tabId: number | null): {
 	const pollRef = useRef<number | null>(null);
 
 	const refresh = useCallback(async () => {
-		if (tabId === null) return;
+		if (tabId === null) {
+			setStatus(initialStatus);
+			return;
+		}
 		const res = await chrome.runtime.sendMessage({ action: 'getRecordingStatus', tabId });
-		if (res?.ok) {
+		if (res?.ok === false && res.reason === 'stop_pending') {
+			setStatus({ ...initialStatus, sessionId: res.sessionId, stopPending: true });
+		} else if (res?.ok && res.active === false) {
+			setStatus(initialStatus);
+		} else if (res?.ok && res.active === true) {
+			if (typeof res.sizeBytes !== 'number' || typeof res.durationMs !== 'number') {
+				throw new Error('Invalid active recording metrics');
+			}
 			setStatus({
-				active: !!res.active,
+				active: true,
 				sessionId: res.sessionId,
-				sizeBytes: res.sizeBytes ?? 0,
-				durationMs: res.durationMs ?? 0,
+				sizeBytes: res.sizeBytes,
+				durationMs: res.durationMs,
 			});
 		}
 	}, [tabId]);

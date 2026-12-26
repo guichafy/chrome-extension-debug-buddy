@@ -260,7 +260,7 @@ export const recorder = {
 		return session.id;
 	},
 
-	stopSession(id: string): Promise<void> {
+	stopSession(id: string, endedAt = Date.now()): Promise<void> {
 		return serializeBySessionId(id, async () => {
 			// Cancela qualquer flush pendente — vamos consolidar em put síncrono final.
 			cancelScheduledFlush(id);
@@ -270,7 +270,7 @@ export const recorder = {
 			// sem precisar saber se a sessão já foi encerrada antes (ex: usuário ja
 			// clicou em "Parar gravação"). Não-encontrada continua erro.
 			if (s.endedAt !== null) return;
-			s.endedAt = Date.now();
+			s.endedAt = endedAt;
 			// Put síncrono final é a última oportunidade de persistir — cache descartado
 			// depois pra próximos reads sempre lerem do IDB (evita stale).
 			try {
@@ -484,9 +484,8 @@ export const recorder = {
 		return sessionStore.findActiveByTab(tabId);
 	},
 
-	getRuntimeStatus(sessionId: string): { sizeBytes: number; durationMs: number } | null {
-		const r = runtime.get(sessionId);
-		if (!r) return null;
+	getRuntimeStatus(session: Session): { sizeBytes: number; durationMs: number } {
+		const r = getOrInitRuntime(session.id, session);
 		return {
 			sizeBytes: r.bytes,
 			durationMs: Date.now() - r.startedAt,

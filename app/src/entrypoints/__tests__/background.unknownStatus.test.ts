@@ -33,6 +33,12 @@ describe('status sem frase conhecida', () => {
 			rules: [makeRule('response', [{ type: 'breakpoint', enabled: true, description: '' }])],
 		});
 		await bg.paused(responsePaused());
+		// A pendência só é publicada após o IndexedDB concluir a gravação.
+		await vi.waitFor(() => {
+			expect(bg.broadcasts).toContainEqual(
+				expect.objectContaining({ action: 'newPendingInterception', requestId: 'r1' }),
+			);
+		});
 		const result = await bg.send({
 			action: 'approveInterceptionWithEdit',
 			requestId: 'r1',

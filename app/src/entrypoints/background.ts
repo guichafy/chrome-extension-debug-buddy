@@ -164,7 +164,9 @@ interface RequestStageEffects {
 	delayMs?: number;
 	editedAtRuntime?: true;
 }
-const requestStageEffects: Map<string, RequestStageEffects> = new Map();
+// O CDP pode ecoar no Response stage a request já editada. Guardamos o
+// original só para os diffs e apenas até o desfecho, separado do registro público.
+const requestStageEffects = new Map<string, RequestStageEffects & { original?: RequestSnapshot }>();
 // Cap defensivo: se uma request alterada no Request stage nunca chegar ao
 // Response stage (redirect, abort, falha), a entry é podada por
 // Network.loadingFailed; ainda assim limitamos o tamanho para evitar
@@ -1471,7 +1473,19 @@ const handleSetTargetTab: ActionHandler = (message, _sender, sendResponse) => {
 
 const handleClearAllRequests: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async () => {
-		allRequests = {};
+		// Durante a transação as novas capturas entram em um mapa separado.
+		// Em caso de falha, restaura o histórico sem apagar essas capturas.
+		const previous = allRequests;
+		const incoming: Record<string, InterceptedResponse> = {};
+		allRequests = incoming;
+		try {
+			if ((await indexedDBService.clearAllRequests()) !== true) {
+				throw new Error('IndexedDB did not confirm history deletion');
+			}
+		} catch (err) {
+			if (allRequests === incoming) allRequests = { ...previous, ...incoming };
+			return { success: false, error: getErrorMessage(err) };
+		}
 		// Se ainda estamos debugando, re-anchora a sessão para "agora": o usuário
 		// quer ver as próximas requests, não congelar o histórico em branco.
 		// Quando não há debug ativo, zera tudo (próximo startDebugging seta novamente).
@@ -1486,13 +1500,7 @@ const handleClearAllRequests: ActionHandler = (message, sender, sendResponse) =>
 		}
 		persistSessionMarker();
 		broadcastSessionMarker();
-		try {
-			await indexedDBService.clearAllRequests();
-			return { success: true };
-		} catch (err) {
-			console.error('Erro ao limpar IndexedDB:', err);
-			return { success: false, error: String(err) };
-		}
+		return { success: true };
 	})(message, sender, sendResponse);
 };
 
@@ -1691,6 +1699,8 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		}
 
 		if (entry.stage === 'request') {
+			const previous = requestStageEffects.get(requestId);
+			if (!previous) throw new Error(`Missing request stage effects for ${requestId}`);
 			const paused = pausedRequestOf(entry);
 			const edited: RequestSnapshot = {
 				url: edit.url ?? paused.url,
@@ -1705,13 +1715,11 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 			if (gone) return gone;
 			// O diff da edição vai com os efeitos da chain: o Response stage o grava já
 			// redigido. `request.*` continua sendo o que a página enviou.
-			const { requestModified: _beforeEdit, ...effects } = requestStageEffects.get(requestId) ?? {
-				appliedTypes: ['breakpoint'],
-			};
+			const { requestModified: _beforeEdit, original: _original, ...effects } = previous;
 			const requestModified = diffRequestSnapshots(entry.original.request, edited);
 			requestStageEffects.set(requestId, {
 				...effects,
-				...(requestModified ? { requestModified } : {}),
+				...(requestModified ? { requestModified, original: entry.original.request } : {}),
 				editedAtRuntime: true,
 			});
 			pendingInterceptions.delete(requestId);
@@ -1936,20 +1944,21 @@ const handleGetLiveSnapshot: ActionHandler = (message, _sender, sendResponse) =>
 
 const handleGetRecordingStatus: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async (msg) => {
-		const session = await recorder.getActiveByTab(msg.tabId as number);
+		const tabId = msg.tabId as number;
+		const pendingStop = await getPendingRecordingStop(tabId);
+		if (pendingStop) {
+			return { ok: false, active: false, sessionId: pendingStop.id, reason: 'stop_pending' };
+		}
+		const session = await recorder.getActiveByTab(tabId);
 		if (!session) {
 			return { ok: true, active: false };
 		}
-		const status = recorder.getRuntimeStatus(session.id);
-		// `status` ser null significa "session existe no IDB mas não no runtime cache"
-		// (post service worker recycle). Devolvemos zeros — UI re-mede no próximo
-		// polling quando runtime for reconstruído pelo próximo addEvent.
+		const status = recorder.getRuntimeStatus(session);
 		return {
 			ok: true,
 			active: true,
 			sessionId: session.id,
-			sizeBytes: status?.sizeBytes ?? 0,
-			durationMs: status?.durationMs ?? 0,
+			...status,
 		};
 	})(message, sender, sendResponse);
 };
@@ -1963,6 +1972,9 @@ const handleDeleteSession: ActionHandler = (message, sender, sendResponse) => {
 		);
 		const session = await sessionStore.get(sessionId);
 		await recorder.deleteSession(sessionId);
+		if (session && (await getPendingRecordingStop(session.tabId))?.id === sessionId) {
+			await chrome.storage.local.remove(pendingStopKey(session.tabId));
+		}
 		// Excluir durante a gravação também a encerra: a página não deve seguir
 		// capturando para uma sessão que não existe.
 		if (session?.endedAt === null) {
@@ -2533,7 +2545,8 @@ async function tryAutoStartRecording(tabId: number): Promise<boolean> {
 
 // Start debugging
 async function startDebugging(specificTabId: number | null = null): Promise<boolean> {
-	// If already debugging, stop first
+	// Um detach externo ainda pode estar encerrando a gravação anterior.
+	if (externalDetachCleanup) await externalDetachCleanup;
 	if (isDebugging) {
 		await stopDebugging();
 	}
@@ -2571,6 +2584,18 @@ async function startDebugging(specificTabId: number | null = null): Promise<bool
 
 	if (!tabId) {
 		throw new Error('Não foi possível determinar a aba para depuração');
+	}
+
+	// Após falha persistente no auto-stop, conclui a gravação anterior antes
+	// de anexar. Nunca mistura os eventos de duas análises na mesma sessão.
+	const pendingStop = await getPendingRecordingStop(tabId);
+	if (pendingStop) {
+		const session = await recorder.getActiveByTab(tabId);
+		if (session?.id === pendingStop.id) {
+			await recorder.stopSession(session.id, pendingStop.endedAt);
+		}
+		await chrome.storage.local.remove(pendingStopKey(tabId));
+		broadcastRecordingState({ tabId, active: false, sessionId: pendingStop.id });
 	}
 
 	console.log(`Tentando anexar à aba ${tabId}`);
@@ -2715,6 +2740,26 @@ async function startDebugging(specificTabId: number | null = null): Promise<bool
 }
 
 let externalDetachCleanup: Promise<void> | null = null;
+// Fora do IndexedDB para sobreviver à falha do próprio banco e à reciclagem
+// do worker. Nenhum evento ou conteúdo da sessão vai para storage.local.
+const pendingStopKey = (tabId: number) => `pendingRecordingStop:${tabId}`;
+
+async function getPendingRecordingStop(tabId: number) {
+	const key = pendingStopKey(tabId);
+	const value = (await chrome.storage.local.get([key]))[key];
+	if (value === undefined) return null;
+	if (
+		!value ||
+		typeof value !== 'object' ||
+		!('id' in value) ||
+		typeof value.id !== 'string' ||
+		!('endedAt' in value) ||
+		typeof value.endedAt !== 'number'
+	) {
+		throw new Error(`Invalid pending recording stop for tab ${tabId}`);
+	}
+	return { id: value.id, endedAt: value.endedAt };
+}
 
 function isDebuggerDetachedError(error: unknown): boolean {
 	const message = getErrorMessage(error).toLowerCase();
@@ -2753,7 +2798,22 @@ async function stopRecordingForTab(tabId: number): Promise<void> {
 	const activeSession = await recorder.getActiveByTab(tabId);
 	if (!activeSession) return;
 	await stopCaptureInTab(tabId);
-	await recorder.stopSession(activeSession.id);
+	const endedAt = Date.now();
+	try {
+		await recorder.stopSession(activeSession.id, endedAt);
+	} catch (error) {
+		// O recorder mantém os eventos em cache se o commit falhar. Repetir o
+		// stop idempotente na mesma fila preserva também os eventos sem flush.
+		console.warn(`[session] Repetindo encerramento de ${activeSession.id}:`, error);
+		try {
+			await recorder.stopSession(activeSession.id, endedAt);
+		} catch (retryError) {
+			await chrome.storage.local.set({
+				[pendingStopKey(tabId)]: { id: activeSession.id, endedAt },
+			});
+			throw retryError;
+		}
+	}
 	broadcastRecordingState({ tabId, active: false, sessionId: activeSession.id });
 }
 
@@ -2852,7 +2912,8 @@ async function stopDebugging(): Promise<boolean> {
 		try {
 			await stopRecordingForTab(tabId);
 		} catch (err) {
-			console.warn('[session] auto-stop de gravação falhou:', err);
+			if (stopError === null) stopError = err;
+			console.error('[session] auto-stop de gravação falhou:', err);
 		}
 
 		// Marca flags antes do detach para que o onDetach disparado pelo nosso
@@ -3315,7 +3376,10 @@ async function handleRequestPaused(params: any): Promise<void> {
 				const oldest = requestStageEffects.keys().next().value;
 				if (oldest !== undefined) requestStageEffects.delete(oldest);
 			}
-			requestStageEffects.set(requestId, effects);
+			requestStageEffects.set(
+				requestId,
+				requestModified ? { ...effects, original: initialRequestSnapshot } : effects,
+			);
 			// Linka o fetchId já no Request stage para que Network.loadingFailed
 			// localize e pode estes efeitos (e a pendência do breakpoint) se a
 			// request morrer antes da resposta.
@@ -3534,8 +3598,17 @@ function consumeRequestStageEffects(
 		const responseTypes = toHistoryAppliedTypes(executed);
 		if (!effects) return { appliedTypes: responseTypes };
 		const appliedTypes = executed.length > 0 ? responseTypes : [];
+		const { original, ...history } = effects;
 		return {
-			...effects,
+			...history,
+			...(original && {
+				url: original.url,
+				method: original.method,
+				request: {
+					headers: original.headers,
+					...(original.postData !== undefined && { postData: original.postData }),
+				},
+			}),
 			appliedTypes: [...new Set([...effects.appliedTypes, ...appliedTypes])],
 		};
 	};

@@ -29,6 +29,12 @@ beforeEach(() => {
 });
 
 describe('RecordingToggle', () => {
+	test('avisa sobre gravação pendente mesmo após encerrar a análise', async () => {
+		useRecordingMock.mockReturnValue({ status: { ...inactiveStatus.status, stopPending: true } });
+		render(<RecordingToggle tabId={1} interceptionActive={false} />);
+		expect(await screen.findByRole('alert')).toHaveTextContent('Erro ao salvar gravação');
+	});
+
 	test('switch reflete recordingDisabled invertido (UI mostra Gravação ON)', async () => {
 		const mod = await import('@/lib/session/recordingPreference');
 		(

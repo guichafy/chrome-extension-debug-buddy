@@ -274,3 +274,54 @@ test('Phase 8 — chain: request injeta header E response troca status para 503'
 		await context.close();
 	}
 });
+
+test('Modificações mostra headers adicionados e corpo original após recarregar o histórico', async () => {
+	const context = await launchExtensionContext();
+	try {
+		const extId = await getExtensionId(context);
+		const matchers: Rule['matchers'] = [
+			{ type: 'url', enabled: true, pattern: '/api/users?diff', isRegex: false },
+		];
+		await seedRules(context, [
+			baseRule({
+				id: 'diff-request',
+				stage: 'request',
+				matchers,
+				actions: [
+					{
+						type: 'requestModify',
+						enabled: true,
+						addHeaders: { Authorization: 'Bearer demo-token', 'X-Debug-Buddy': 'readme' },
+					},
+				],
+			}),
+			baseRule({
+				id: 'diff-response',
+				stage: 'response',
+				matchers,
+				actions: [
+					{
+						type: 'transform',
+						enabled: true,
+						mode: 'declarative',
+						operations: [{ id: 'id', type: 'replace', path: '$.users[0].id', value: '0' }],
+					},
+				],
+			}),
+		]);
+		const target = await context.newPage();
+		await target.goto('http://localhost:3100/target.html');
+		const page = await attachDebuggerToTarget(context, extId, target);
+		const result = await runFetch(target, '/api/users?diff');
+		expect(result.body).toContain('"id":0');
+		await goToCommandCenter(page, extId);
+		await page.getByRole('button', { name: /\/api\/users/ }).click();
+		await page.getByTestId('tab-modifications').click();
+		await expect(page.getByTestId('header-diff-added-authorization')).toContainText('[REDACTED]');
+		await expect(page.getByTestId('header-diff-added-x-debug-buddy')).toContainText('readme');
+		await expect(page.getByTestId('modifications-diff-body')).toHaveText(/"id":1.*"id":0/);
+		await expect(page.getByTestId('modifications-view')).not.toContainText('demo-token');
+	} finally {
+		await context.close();
+	}
+});

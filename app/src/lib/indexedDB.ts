@@ -232,16 +232,9 @@ class IndexedDBServiceImpl implements IndexedDBService {
 			try {
 				const transaction = this.db.transaction([REQUESTS_STORE], 'readwrite');
 				const store = transaction.objectStore(REQUESTS_STORE);
-				const storeRequest = store.clear();
-
-				storeRequest.onsuccess = () => {
-					resolve(true);
-				};
-
-				storeRequest.onerror = (event) => {
-					console.error('Erro ao limpar requisições:', event);
-					reject(new Error('Falha ao limpar requisições'));
-				};
+				transaction.oncomplete = () => resolve(true);
+				transaction.onabort = () => reject(transaction.error ?? new Error('History clear aborted'));
+				store.clear();
 			} catch (error) {
 				console.error('Erro ao criar transação:', error);
 				reject(error);

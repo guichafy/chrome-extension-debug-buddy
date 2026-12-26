@@ -40,6 +40,7 @@ const Layout: React.FC = () => {
 	// instanciados duplicadamente por CommandCenter. As rotas filhas consomem
 	// o estado via useOutletContext (ver useAppOutlet em types/outletContext.ts).
 	const allRequestsState = useAllRequests();
+	const { historyError, dismissHistoryError } = allRequestsState;
 	const pendingState = usePendingInterceptions();
 	const rulesState = useRules();
 	const selectionState = useRequestSelection(allRequestsState.filteredRequests);
@@ -275,6 +276,14 @@ const Layout: React.FC = () => {
 				/>
 				{bannerMessage && (
 					<ActionErrorBanner message={bannerMessage} onDismiss={dismissActionError} />
+				)}
+				{historyError && (
+					<ActionErrorBanner
+						message={t(`actionError.${historyError.operation}`, {
+							error: historyError.error ?? t('common:errors.noResponse'),
+						})}
+						onDismiss={dismissHistoryError}
+					/>
 				)}
 				<div className="main-content-container flex-1 min-h-0 min-w-0 overflow-auto">
 					<Suspense fallback={<RouteFallback />}>

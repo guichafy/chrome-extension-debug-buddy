@@ -26,6 +26,7 @@ const sessions = {
 		duration: 'Duração',
 		stopHint: 'Clique no switch para parar a gravação.',
 		errors: {
+			stopFailed: 'Erro ao salvar gravação',
 			noTargetTab: 'Sem tab alvo',
 			noActiveSession: 'Sem sessão ativa',
 		},

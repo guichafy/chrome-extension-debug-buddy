@@ -28,6 +28,21 @@ afterEach(() => {
 });
 
 describe('useRecording', () => {
+	it('sinaliza sessão com fechamento pendente e limpa o aviso após recuperação', async () => {
+		sendMessageMock.mockResolvedValueOnce({
+			ok: false,
+			active: false,
+			sessionId: 'sess_1',
+			reason: 'stop_pending',
+		});
+		const { result } = renderHook(() => useRecording(7));
+		await waitFor(() => expect(result.current.status.stopPending).toBe(true));
+		expect(result.current.status.active).toBe(false);
+		sendMessageMock.mockResolvedValueOnce({ ok: true, active: false });
+		await act(async () => result.current.refresh());
+		expect(result.current.status.stopPending).toBeUndefined();
+	});
+
 	it('refresh chama getRecordingStatus e atualiza status', async () => {
 		sendMessageMock.mockResolvedValueOnce({
 			ok: true,
