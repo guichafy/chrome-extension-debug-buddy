@@ -1,0 +1,40 @@
+name: Semgrep
+
+on:
+  workflow_call:
+    secrets:
+      SEMGREP_APP_TOKEN:
+        required: false
+  workflow_dispatch:
+  schedule:
+    - cron: '17 8 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    env:
+      HAS_SEMGREP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Permitir o Git no contêiner
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Testar regras do projeto
+        run: semgrep --test --metrics=off --config .semgrep/project.yml tests/semgrep/project.ts
+      - name: Aplicar regras de qualidade do projeto
+        run: semgrep scan --metrics=off --config .semgrep/project.yml --error --strict app/src app/e2e
+      - name: Aplicar políticas da organização quando configuradas
+        if: env.HAS_SEMGREP_TOKEN == 'true'
+        env:
+          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+        run: semgrep ci --no-suppress-errors
+      - name: Registrar execução apenas com regras locais
+        if: env.HAS_SEMGREP_TOKEN != 'true'
+        run: echo "::notice::SEMGREP_APP_TOKEN indisponível. Somente as regras do projeto foram aplicadas."

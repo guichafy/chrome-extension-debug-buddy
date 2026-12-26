@@ -4,7 +4,7 @@ import { captureEvidence } from '../helpers/evidence';
 import { getExtensionId, launchExtensionContext } from '../helpers/extension';
 import { seedRules } from '../helpers/seed';
 
-test('Golden Path: regra mocka fetch e request aparece no histórico', async () => {
+test('@release Golden Path: regra mocka fetch e request aparece no histórico', async () => {
 	const context = await launchExtensionContext();
 	try {
 		const extId = await getExtensionId(context);

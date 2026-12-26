@@ -1,0 +1,33 @@
+rules:
+  - id: no-focused-tests
+    message: Remova .only para que a suíte completa rode no CI.
+    languages: [typescript]
+    severity: ERROR
+    patterns:
+      - pattern: $TEST.only(...)
+      - metavariable-regex:
+          metavariable: $TEST
+          regex: '^(it|test|describe|test\.describe)$'
+
+  - id: ui-only-i18n
+    message: Mantenha o i18n na UI. Retorne um resultado estruturado para a interface traduzir.
+    languages: [typescript]
+    severity: ERROR
+    paths:
+      include:
+        - /app/src/entrypoints/background.ts
+        - /app/src/entrypoints/offscreen/**
+        - /app/src/entrypoints/sandbox/**
+        - /app/src/probe/**
+        - /tests/semgrep/project.ts
+      exclude:
+        - '**/__tests__/**'
+    patterns:
+      - pattern-either:
+          - pattern: import { ... } from "$MODULE"
+          - pattern: import $NAME from "$MODULE"
+          - pattern: import * as $NAME from "$MODULE"
+          - pattern: import "$MODULE"
+      - metavariable-regex:
+          metavariable: $MODULE
+          regex: '^(react-i18next$|i18next$|(@/|(\.\.?/)+)i18n(/|$))'

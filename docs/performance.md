@@ -118,7 +118,7 @@ No caso de 50k, paginar/ordenar/filtrar ficaram em 29,0/65,3/53,0ms; DOM após G
 
 ## CI e retenção da primeira execução
 
-O workflow `.github/workflows/performance.yml` executa os curtos em pull requests que alteram a aplicação ou este harness. A agenda semanal, às segundas-feiras às 06:30 UTC, inclui curtos e longos. O disparo manual oferece `soak`, desativado inicialmente. Cada job tem um worker, zero retries e timeout de 65 minutos.
+O CI chama `.github/workflows/performance.yml` para executar os cenários curtos em PRs que alteram `app/`, `.github/` ou `docs/performance.md`. Um novo commit cancela a execução anterior do PR. A retenção de evidências de uma execução cancelada pode ser parcial. A agenda semanal, às segundas-feiras às 06:30 UTC, inclui curtos e longos. O disparo manual oferece `soak`, desativado inicialmente. Cada job tem um worker, zero retries e timeout de 65 minutos.
 
 O upload usa `if: always()` e preserva por 30 dias o relatório HTML, `performance-results/` e o ambiente do runner, tanto em sucesso quanto em falha. O nome do artefato inclui `run_id` e `run_attempt`, separando reexecuções. Métricas JSON, evidência de gravação, traces e perfis de CPU ficam associados ao teste; falhas antes da coleta podem deixar somente evidência parcial e os logs do job.
 
