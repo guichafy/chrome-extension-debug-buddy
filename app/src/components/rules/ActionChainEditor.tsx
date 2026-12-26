@@ -93,7 +93,7 @@ export const ActionChainEditor: React.FC<ActionChainEditorProps> = ({
 				data-terminal={terminalRow ? 'true' : 'false'}
 				data-unreachable={unreachable ? 'true' : 'false'}
 			>
-				<header className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
+				<header className="flex flex-wrap items-center justify-between gap-1 border-b bg-muted/40 px-2 py-1.5">
 					<div className="flex items-center gap-2">
 						<span
 							className={cn(
@@ -105,7 +105,7 @@ export const ActionChainEditor: React.FC<ActionChainEditorProps> = ({
 							<LucideIcon name={visuals.iconName} className="h-4 w-4" />
 						</span>
 						<div>
-							<div className="flex items-center gap-2 text-sm font-medium">
+							<div className="flex flex-wrap items-center gap-2 text-sm font-medium">
 								<span>
 									{index + 1}. {visuals.label}
 								</span>
@@ -141,7 +141,7 @@ export const ActionChainEditor: React.FC<ActionChainEditorProps> = ({
 							)}
 						</div>
 					</div>
-					<div className="flex items-center gap-1">
+					<div className="ml-auto flex items-center gap-1">
 						<Button
 							type="button"
 							variant="ghost"
@@ -151,7 +151,7 @@ export const ActionChainEditor: React.FC<ActionChainEditorProps> = ({
 							data-testid={`action-chain-toggle-${index}`}
 							aria-pressed={action.enabled}
 						>
-							{action.enabled ? 'Pausar' : 'Ativar'}
+							{t(action.enabled ? 'chain.pause' : 'chain.enable')}
 						</Button>
 						<Button
 							type="button"
@@ -190,7 +190,7 @@ export const ActionChainEditor: React.FC<ActionChainEditorProps> = ({
 						</Button>
 					</div>
 				</header>
-				<div className="p-3">
+				<div className="p-2 sm:p-3 max-sm:[&_[role=tab]]:px-1.5 max-sm:[&_[role=tab]]:text-xs">
 					<ActionEditor
 						action={action}
 						onChange={(updated) => updateAction(index, updated)}

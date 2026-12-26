@@ -8,7 +8,14 @@ import { cn } from '@/lib/utils';
 import { buildSuggestions, type FilterSuggestion } from '@/lib/filterSuggestions';
 import type { Filter } from '@/types/filters';
 import type { InterceptedResponse } from '@/types/intercepted';
+import { SLOW_THRESHOLD_MS } from '@/lib/networkMetrics';
 import { FilterChip } from './FilterChip';
+
+const QUICK_FILTERS = [
+	{ field: 'status', operator: 'is', value: '4xx' },
+	{ field: 'status', operator: 'is', value: '5xx' },
+	{ field: 'duration', operator: 'gte', value: String(SLOW_THRESHOLD_MS) },
+] as const satisfies ReadonlyArray<Omit<Filter, 'id'>>;
 
 interface FilterBarProps {
 	filters: Filter[];
@@ -106,14 +113,14 @@ export function FilterBar({ filters, onFiltersChange, requests }: FilterBarProps
 	const hasFilters = filters.length > 0;
 
 	return (
-		<div className="flex w-full flex-col gap-2">
+		<div className="flex min-w-0 flex-1 flex-col gap-1 @[610px]:flex-row @[610px]:items-center">
 			<Popover open={open} onOpenChange={setOpen}>
 				<PopoverAnchor asChild>
 					{/* biome-ignore lint/a11y/noStaticElementInteractions: container delega clique ao input interno de filtro */}
 					<div
 						ref={rootRef}
 						className={cn(
-							'group relative flex min-h-10 w-full flex-wrap items-center gap-1.5 rounded-md border bg-background px-2 py-1.5 text-sm shadow-xs transition-colors',
+							'group relative flex max-h-24 overflow-auto min-h-7 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-sm border bg-background px-2 py-0.5 text-xs',
 							'focus-within:border-ring focus-within:ring-1 focus-within:ring-ring',
 							hasFilters && 'border-primary/40',
 						)}
@@ -122,7 +129,7 @@ export function FilterBar({ filters, onFiltersChange, requests }: FilterBarProps
 						<LucideIcon
 							name="filter"
 							className={cn(
-								'h-4 w-4 shrink-0 transition-colors',
+								'size-3.5 shrink-0 transition-colors',
 								hasFilters ? 'text-primary' : 'text-muted-foreground',
 							)}
 						/>
@@ -132,12 +139,13 @@ export function FilterBar({ filters, onFiltersChange, requests }: FilterBarProps
 						<input
 							ref={inputRef}
 							type="text"
+							aria-label={t('filterBar.placeholder')}
 							value={draft}
 							onChange={handleInputChange}
 							onFocus={() => setOpen(true)}
 							onKeyDown={handleKeyDown}
 							placeholder={hasFilters ? t('filterBar.addFilter') : t('filterBar.placeholder')}
-							className="min-w-[12ch] flex-1 bg-transparent px-1 py-0.5 outline-hidden placeholder:text-muted-foreground"
+							className="min-w-[10ch] flex-1 bg-transparent px-1 py-0.5 outline-hidden placeholder:text-muted-foreground"
 						/>
 						{hasFilters && (
 							<Button
@@ -148,9 +156,12 @@ export function FilterBar({ filters, onFiltersChange, requests }: FilterBarProps
 									e.stopPropagation();
 									clearAll();
 								}}
-								className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+								aria-label={t('filterBar.clear')}
+								title={t('filterBar.clear')}
+								className="h-5 px-1 text-xs text-muted-foreground hover:text-foreground"
 							>
-								{t('filterBar.clear')}
+								<LucideIcon name="x" className="@[610px]:hidden" />
+								<span className="hidden @[610px]:inline">{t('filterBar.clear')}</span>
 							</Button>
 						)}
 					</div>
@@ -164,6 +175,11 @@ export function FilterBar({ filters, onFiltersChange, requests }: FilterBarProps
 				>
 					<Command shouldFilter={false}>
 						<CommandList>
+							{hasFilters && (
+								<p className="px-3 pt-2 text-xs text-muted-foreground">
+									{t('filterBar.combination')}
+								</p>
+							)}
 							{suggestions.length === 0 ? (
 								<div className="px-3 py-6 text-center text-sm text-muted-foreground">
 									{t('filterBar.noSuggestions', { draft })}
@@ -189,13 +205,41 @@ export function FilterBar({ filters, onFiltersChange, requests }: FilterBarProps
 					</Command>
 				</PopoverContent>
 			</Popover>
-			{hasFilters && (
-				<p className="text-xs text-muted-foreground">
-					{filters.length} filtro{filters.length === 1 ? '' : 's'} ativo
-					{filters.length === 1 ? '' : 's'} · campos diferentes combinam por <strong>E</strong>
-					{'; '}mesmo campo combina por <strong>OU</strong>.
-				</p>
-			)}
+			<fieldset
+				className="flex shrink-0 gap-0.5 text-xs text-muted-foreground"
+				aria-label={t('filterBar.quick')}
+			>
+				{QUICK_FILTERS.map((quick) => {
+					const matches = (filter: Filter) =>
+						filter.field === quick.field &&
+						filter.operator === quick.operator &&
+						filter.value.toLowerCase() === quick.value;
+					const active = filters.some(matches);
+					const label =
+						quick.field === 'duration'
+							? t('filterBar.slow', { seconds: SLOW_THRESHOLD_MS / 1000 })
+							: quick.value;
+					return (
+						<button
+							key={quick.value}
+							type="button"
+							aria-pressed={active}
+							className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-2 font-medium hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-accent aria-pressed:text-primary"
+							onClick={() => {
+								setOpen(false);
+								onFiltersChange(
+									active
+										? filters.filter((filter) => !matches(filter))
+										: [...filters, { id: crypto.randomUUID(), ...quick }],
+								);
+							}}
+						>
+							{quick.field === 'duration' && <LucideIcon name="timer" className="size-3.5" />}
+							{label}
+						</button>
+					);
+				})}
+			</fieldset>
 		</div>
 	);
 }

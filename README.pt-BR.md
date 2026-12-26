@@ -59,15 +59,19 @@ npm run build
 
 Toda requisição da aba alvo aparece em uma única tabela com o tipo de
 interceptação (pass-through, mock, modificada, transform, atraso, bloqueio,
-breakpoint), duração, tamanho, método, URL e status. O cabeçalho mostra
-métricas ao vivo (requisições, bytes transferidos, recursos) e a barra de
-filtro aceita `method:`, `status:`, `state:` ou texto livre. O histórico fica
-salvo no IndexedDB, então sobrevive ao fechamento da interface.
+breakpoint), duração, tamanho, método, URL e status. O rodapé mostra as
+métricas da sessão. Use os filtros rápidos **4xx**, **5xx** e **≥ 1 s** ou
+combine `method:`, `status:`, `state:` e texto livre. As barras de tempo
+comparam a duração com a requisição mais lenta da página atual. O histórico
+fica salvo no IndexedDB e sobrevive ao fechamento da interface.
 
 Clique em uma linha para abrir o **inspector** com as abas Overview, Request e
 Response, além da aba **Modificações** sempre que uma regra reescreveu a
 request ou a response. **Criar regra** transforma uma captura real em uma
-regra pré-preenchida.
+regra pré-preenchida. Use <kbd>↑</kbd> e <kbd>↓</kbd> na lista para comparar
+requisições. Em telas largas, o ícone ao lado do botão de fechar alterna
+entre o inspetor à direita e abaixo da lista. No painel estreito, o inspetor
+fica abaixo e a URL ocupa duas linhas para destacar o caminho.
 
 ![Inspector aberto em uma requisição mockada](docs/images/request-inspector.png)
 

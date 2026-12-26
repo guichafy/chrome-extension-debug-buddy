@@ -76,10 +76,10 @@ function FilterChip({ label, count, active, onClick, testId }: FilterChipProps) 
 			type="button"
 			onClick={onClick}
 			className={cn(
-				'inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors',
+				'inline-flex h-6 items-center gap-1.5 rounded-sm border px-1.5 text-xs transition-colors',
 				active
 					? 'border-primary/40 bg-primary/15 text-primary'
-					: 'border-border bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
+					: 'border-transparent bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
 			)}
 			aria-pressed={active}
 			data-testid={testId}
@@ -87,8 +87,8 @@ function FilterChip({ label, count, active, onClick, testId }: FilterChipProps) 
 			{label}
 			<span
 				className={cn(
-					'rounded-full px-1 text-[10px]',
-					active ? 'bg-primary/25 text-primary' : 'bg-muted text-muted-foreground',
+					'tabular-nums text-[11px]',
+					active ? 'text-primary' : 'text-muted-foreground',
 				)}
 			>
 				{count}
@@ -127,7 +127,7 @@ export function RulesToolbar({
 	};
 
 	return (
-		<div className="flex flex-col gap-2 border-b px-4 py-3">
+		<div className="flex flex-col gap-1 border-b bg-card px-3 py-2">
 			<div className="flex flex-wrap items-center gap-2">
 				<div className="relative min-w-[180px] flex-1">
 					<LucideIcon
@@ -138,7 +138,7 @@ export function RulesToolbar({
 						value={search}
 						onChange={(e) => onSearchChange(e.target.value)}
 						placeholder={t('toolbar.searchPlaceholder')}
-						className="h-8 pl-8 text-sm"
+						className="h-7 pl-8 text-xs"
 						aria-label={t('toolbar.searchAriaLabel')}
 					/>
 				</div>
@@ -186,11 +186,9 @@ export function RulesToolbar({
 				)}
 			</div>
 
-			<fieldset className="flex flex-wrap items-center gap-1.5" data-testid="filter-group-types">
+			<fieldset className="flex flex-wrap items-center gap-1" data-testid="filter-group-types">
 				<legend className="sr-only">{t('toolbar.filterByType')}</legend>
-				<span className="mr-1 text-[11px] uppercase tracking-wide text-muted-foreground">
-					{t('toolbar.type')}
-				</span>
+				<span className="w-14 text-xs font-medium text-muted-foreground">{t('toolbar.type')}</span>
 				{ACTION_FILTER_OPTIONS.map((type) => (
 					<FilterChip
 						key={type}
@@ -206,9 +204,9 @@ export function RulesToolbar({
 				</span>
 			</fieldset>
 
-			<fieldset className="flex flex-wrap items-center gap-1.5" data-testid="filter-group-methods">
+			<fieldset className="flex flex-wrap items-center gap-1" data-testid="filter-group-methods">
 				<legend className="sr-only">{t('toolbar.filterByMethod')}</legend>
-				<span className="mr-1 text-[11px] uppercase tracking-wide text-muted-foreground">
+				<span className="w-14 text-xs font-medium text-muted-foreground">
 					{t('toolbar.method')}
 				</span>
 				{METHOD_FILTER_OPTIONS.map((method) => (

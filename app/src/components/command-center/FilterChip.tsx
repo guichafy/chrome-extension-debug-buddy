@@ -56,7 +56,7 @@ export function FilterChip({ filter, onRemove }: FilterChipProps) {
 					<Badge
 						variant={chipBadgeVariant(filter)}
 						className={cn(
-							'group h-7 gap-1 rounded-md px-2 font-medium leading-none',
+							'group h-5 max-w-full gap-1 rounded-sm px-1.5 font-medium leading-none',
 							filter.field !== 'free' && 'border border-primary/40 bg-primary/10 text-foreground',
 							filter.field === 'state' && filter.value === 'pending' && 'border-warning/50',
 						)}
@@ -67,7 +67,7 @@ export function FilterChip({ filter, onRemove }: FilterChipProps) {
 						{filter.field !== 'free' && (
 							<span className="text-muted-foreground/70">{operatorLabel}</span>
 						)}
-						<span className="font-mono text-[11px]">{valueLabel}</span>
+						<span className="truncate font-mono text-[11px]">{valueLabel}</span>
 						<button
 							type="button"
 							onClick={() => onRemove(filter.id)}

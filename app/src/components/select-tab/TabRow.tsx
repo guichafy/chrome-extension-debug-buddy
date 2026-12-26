@@ -46,23 +46,23 @@ export const TabRow: React.FC<TabRowProps> = ({ tab, isFocused, isCurrent, onSel
 			aria-selected={isFocused}
 			onClick={() => onSelect(tab)}
 			className={cn(
-				'flex w-full cursor-pointer items-center gap-3 border-b border-border px-6 py-2.5 transition-colors last:border-b-0',
+				'flex w-full cursor-pointer items-center gap-2 border-b border-border px-3 py-1.5 transition-colors last:border-b-0',
 				isFocused ? 'bg-accent' : 'hover:bg-muted/50',
 			)}
 		>
 			<Favicon tab={tab} />
 			<div className="min-w-0 flex-1">
 				<div className="flex items-center gap-2">
-					<span className="truncate text-sm font-medium text-foreground">{tab.title}</span>
+					<span className="truncate text-[13px] font-medium text-foreground">{tab.title}</span>
 					{isCurrent && (
-						<span className="flex-shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
+						<span className="flex-shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
 							{t('list.current')}
 						</span>
 					)}
 				</div>
 				<div className="truncate text-xs text-muted-foreground">{tab.url}</div>
 			</div>
-			<span className="flex-shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
+			<span className="hidden max-w-[35%] truncate text-xs text-muted-foreground sm:inline">
 				{tab.hostname === INVALID_HOSTNAME ? t('list.invalidUrl') : tab.hostname}
 			</span>
 			<LucideIcon name="chevron-right" className="h-4 w-4 flex-shrink-0 text-muted-foreground" />

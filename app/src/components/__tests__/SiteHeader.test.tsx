@@ -47,10 +47,6 @@ vi.mock('../ui/tooltip', () => ({
 	TooltipProvider: ({ children }: any) => <div data-testid="tooltip-provider">{children}</div>,
 }));
 
-vi.mock('../layout/NetworkMetricsBar', () => ({
-	NetworkMetricsBar: () => <div data-testid="network-metrics-bar" />,
-}));
-
 // LiveInsightsPanel é montado dentro de Sheet (que renderiza por portal);
 // isolar o painel do teste evita ter que mockar Radix + chrome.runtime.
 vi.mock('../replay/LiveInsightsPanel', () => ({
@@ -74,15 +70,6 @@ vi.mock('../ui/sheet', () => ({
 	SheetDescription: ({ children }: any) => <div data-testid="sheet-description">{children}</div>,
 }));
 
-const emptyAggregate = {
-	totalRequests: 0,
-	totalBytes: null,
-	totalResourceBytes: null,
-	avgTtfbMs: null,
-	slowCount: 0,
-	failedCount: 0,
-};
-
 describe('SiteHeader Component', () => {
 	const mockProps = {
 		targetTab: { id: 123, title: 'Test Tab', url: 'https://example.com', closed: false },
@@ -90,7 +77,6 @@ describe('SiteHeader Component', () => {
 		onSelectTabClick: vi.fn(),
 		onStartDebugging: vi.fn(),
 		onStopDebugging: vi.fn(),
-		metrics: { session: emptyAggregate },
 	};
 
 	test('renderiza corretamente', () => {
@@ -151,7 +137,6 @@ describe('SiteHeader Component', () => {
 				onSelectTabClick={vi.fn()}
 				onStartDebugging={vi.fn()}
 				onStopDebugging={vi.fn()}
-				metrics={{ session: emptyAggregate }}
 			/>,
 		);
 		const tabButton = screen.getByRole('button', { name: /Tab/i });
@@ -169,7 +154,6 @@ describe('SiteHeader Component', () => {
 				onSelectTabClick={onSelectTabClick}
 				onStartDebugging={onStartDebugging}
 				onStopDebugging={vi.fn()}
-				metrics={{ session: emptyAggregate }}
 			/>,
 		);
 

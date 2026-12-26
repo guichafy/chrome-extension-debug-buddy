@@ -21,15 +21,11 @@ export interface RequestTableLabels {
 		statusCode: string;
 		requestType: string;
 		mimeType: string;
-		actions: string;
 	};
 	editedAtRuntime: string;
 	methodMissing: string;
 	statusMissing: string;
 	noContentType: string;
-	openMenu: string;
-	actionsMenu: string;
-	viewDetails: string;
 	appliedTypes: Record<AppliedType, string>;
 }
 
@@ -47,15 +43,11 @@ function buildLabels(): RequestTableLabels {
 			statusCode: i18n.t('commandCenter:table.columns.statusCode'),
 			requestType: i18n.t('commandCenter:table.columns.requestType'),
 			mimeType: i18n.t('commandCenter:table.columns.mimeType'),
-			actions: i18n.t('commandCenter:table.columns.actions'),
 		},
 		editedAtRuntime: i18n.t('commandCenter:table.editedAtRuntime'),
 		methodMissing: i18n.t('commandCenter:table.methodMissing'),
 		statusMissing: i18n.t('commandCenter:table.statusMissing'),
 		noContentType: i18n.t('commandCenter:table.noContentType'),
-		openMenu: i18n.t('commandCenter:table.openMenu'),
-		actionsMenu: i18n.t('commandCenter:table.actionsMenu'),
-		viewDetails: i18n.t('commandCenter:table.viewDetails'),
 		appliedTypes: { ...APPLIED_TYPE_LABELS },
 	};
 }

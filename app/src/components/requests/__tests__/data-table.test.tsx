@@ -30,7 +30,7 @@ const rows: RequestRow[] = [
 
 function visibleIds(): string[] {
 	return screen
-		.getAllByText(/^https:\/\/example\.test\//)
+		.getAllByRole('button', { name: /^https:\/\/example\.test\// })
 		.map((cell) => cell.textContent?.split('/').at(-1) ?? 'sem-url');
 }
 
@@ -66,12 +66,12 @@ test.each([
 
 test('pagina, troca o tamanho da página e volta ao início quando o dataset encolhe', async () => {
 	const user = userEvent.setup();
-	const many = Array.from({ length: 12 }, (_, i) => makeRow(`r${i}`, { timestamp: i }));
+	const many = Array.from({ length: 32 }, (_, i) => makeRow(`r${i}`, { timestamp: i }));
 	const { rerender } = render(<DataTable columns={columns} data={many} onSelect={vi.fn()} />);
-	expect(visibleIds()).toHaveLength(10);
-	expect(visibleIds()[0]).toBe('r11');
+	expect(visibleIds()).toHaveLength(30);
+	expect(visibleIds()[0]).toBe('r31');
 
-	await user.click(screen.getByRole('button', { name: '2' }));
+	await user.click(screen.getByRole('button', { name: 'Ir para próxima página' }));
 	expect(visibleIds()).toEqual(['r1', 'r0']);
 
 	rerender(<DataTable columns={columns} data={many.slice(0, 11)} onSelect={vi.fn()} />);
@@ -96,6 +96,6 @@ test('oculta tipo e MIME por padrão e alterna a visibilidade pelo menu', async 
 test('clicar na linha seleciona a request', async () => {
 	const user = userEvent.setup();
 	const { onSelect } = renderTable();
-	await user.click(screen.getByText('https://example.test/b'));
+	await user.click(screen.getByRole('button', { name: 'https://example.test/b' }));
 	expect(onSelect).toHaveBeenCalledWith('b');
 });

@@ -94,9 +94,11 @@ for (const fixture of [plain, largeHtml, noMimeJson]) {
 			}
 			if (fixture === noMimeJson) {
 				await harness.page.getByRole('tab', { name: 'Overview', exact: true }).click();
-				await expect(
-					harness.page.getByText('MIME: Sem Content-Type', { exact: true }),
-				).toBeVisible();
+				const mime = harness.page
+					.locator(bodyTypesPanel)
+					.locator('dl > div')
+					.filter({ has: harness.page.getByText('MIME:', { exact: true }) });
+				await expect(mime.getByText('Sem Content-Type', { exact: true })).toBeVisible();
 				await harness.openResponse(fixture);
 			}
 			await assertBodyTypesExport(harness.page, fixture.body!, testInfo);

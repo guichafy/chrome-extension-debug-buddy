@@ -88,9 +88,9 @@ export function ReplayPage() {
 		importedOrigin !== currentOrigin;
 
 	return (
-		<div className="flex h-full flex-col gap-3 p-4">
-			<div className="flex items-baseline justify-between">
-				<h1 className="font-semibold text-xl">
+		<div className="flex h-full min-h-[670px] flex-col gap-2 p-2">
+			<div className="flex flex-wrap items-center justify-between gap-1 px-1">
+				<h1 className="truncate font-semibold text-sm" title={session.metadata.initialUrl}>
 					{t('page.title', { url: session.metadata.initialUrl })}
 				</h1>
 				<span className="text-muted-foreground text-xs">
@@ -105,7 +105,7 @@ export function ReplayPage() {
 			{showOriginBanner && (
 				<div
 					role="alert"
-					className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-amber-900 text-xs dark:text-amber-200"
+					className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-warning text-xs"
 				>
 					<Trans
 						t={t}
@@ -116,7 +116,7 @@ export function ReplayPage() {
 				</div>
 			)}
 
-			<div className="flex flex-1 flex-col gap-3 overflow-hidden">
+			<div className="flex flex-1 flex-col gap-1.5 overflow-hidden">
 				{/* Player wrapper sizes naturalmente ao conteúdo do RrwebPlayer
 				    (iframe de replay + controller bar). Sem aspect-ratio forçado nem
 				    overflow-hidden — o player decide suas dimensões internamente
@@ -141,9 +141,9 @@ export function ReplayPage() {
 				</div>
 
 				{/* Embaixo: tabs full-width preenchendo o espaço restante. */}
-				<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-					<Tabs defaultValue="timeline" className="flex h-full flex-col gap-3 overflow-hidden">
-						<TabsList className="self-start">
+				<div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
+					<Tabs defaultValue="timeline" className="flex h-full flex-col gap-1.5 overflow-hidden">
+						<TabsList className="h-8 max-w-full shrink-0 justify-start self-start overflow-x-auto bg-card [&>button]:px-2 [&>button]:py-1 [&>button]:text-xs">
 							<TabsTrigger value="timeline">{t('page.tabs.timeline')}</TabsTrigger>
 							<TabsTrigger value="requests">
 								{t('page.tabs.requests')}
@@ -167,9 +167,9 @@ export function ReplayPage() {
 
 						<TabsContent
 							value="timeline"
-							className="mt-0 flex flex-1 flex-col gap-3 overflow-hidden"
+							className="mt-0 grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-1.5 overflow-hidden lg:grid-cols-[1fr_16rem] lg:grid-rows-[auto_minmax(0,1fr)]"
 						>
-							<div className="flex flex-wrap items-center gap-3 rounded border p-2 text-xs">
+							<div className="flex flex-wrap items-center gap-2 bg-card px-2 py-1 text-xs lg:col-span-2">
 								<span className="font-medium">{t('page.filters')}</span>
 								{FILTERS.map((f) => (
 									<label key={f} htmlFor={`filter-${f}`} className="flex items-center gap-1">
@@ -195,7 +195,7 @@ export function ReplayPage() {
 								)}
 							</div>
 
-							<aside className="max-h-48 overflow-auto">
+							<aside className="max-h-20 overflow-auto lg:max-h-none">
 								<PhaseList phases={session.detectionPhases} />
 							</aside>
 						</TabsContent>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { Card } from '@/components/ui/card';
+
 import RuleEditor from '@/components/rules/RuleEditor';
 import { RulesEmptyState } from '@/components/rules-lab/RulesEmptyState';
 import { RulesImportDialog, type ImportStrategy } from '@/components/rules-lab/RulesImportDialog';
@@ -316,8 +316,8 @@ function RulesLab() {
 	};
 
 	return (
-		<div className="space-y-3 p-4">
-			<Card className="overflow-hidden p-0">
+		<div className="space-y-2">
+			<section>
 				<RulesPageHeader
 					subtitle={subtitle}
 					canExport={rules.length > 0}
@@ -362,7 +362,7 @@ function RulesLab() {
 						/>
 					</>
 				)}
-			</Card>
+			</section>
 
 			{importError && (
 				<div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">

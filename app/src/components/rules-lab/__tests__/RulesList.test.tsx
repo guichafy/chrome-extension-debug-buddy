@@ -76,6 +76,14 @@ describe('RulesList', () => {
 		expect(within(row3).getByText('3')).toBeInTheDocument();
 	});
 
+	test('sinaliza quando falta a posição da regra na lista original', () => {
+		expect(() =>
+			render(
+				<RulesList rules={[makeRule(1)]} totalCount={1} orderById={new Map()} {...callbacks} />,
+			),
+		).toThrow('Missing order for rule r1');
+	});
+
 	test('badge de tipo aparece na coluna Tipo com label do tipo', () => {
 		const rules = [
 			makeRule(1, { actions: [{ type: 'mock', enabled: true, status: 200, headers: {} }] }),

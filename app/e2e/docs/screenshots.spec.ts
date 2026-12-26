@@ -198,7 +198,13 @@ test('screenshots do README', async () => {
 		await sessionLink.click();
 		await ui.waitForTimeout(2000);
 		// Leva o player pro fim da gravação (estado final da página).
-		await ui.mouse.click(1045, 587);
+		const progress = ui.locator('.rr-progress');
+		await expect(progress).toBeVisible();
+		const position = await progress.evaluate((el) => ({
+			x: el.clientWidth * 0.95,
+			y: el.clientHeight / 2,
+		}));
+		await progress.click({ position });
 		await ui.waitForTimeout(1000);
 		await shot(ui, 'session-replay');
 	} finally {

@@ -28,13 +28,13 @@ export function AppSidebar({ ...props }: AppSidebarProps) {
 
 	return (
 		<Sidebar collapsible="offcanvas" {...props}>
-			<SidebarHeader>
+			<SidebarHeader className="h-12 justify-center border-b px-3">
 				<SidebarMenu>
 					<SidebarMenuItem>
 						<SidebarMenuButton asChild className="data-[slot=sidebar-menu-button]:!p-1.5">
 							<NavLink to="/">
 								<img src="/images/icon_32px.png" alt={t('sidebar.logoAlt')} className="h-5 w-5" />
-								<span className="text-base font-semibold">Debug Buddy</span>
+								<span className="text-sm font-semibold">Debug Buddy</span>
 							</NavLink>
 						</SidebarMenuButton>
 					</SidebarMenuItem>
@@ -43,25 +43,23 @@ export function AppSidebar({ ...props }: AppSidebarProps) {
 			<SidebarContent>
 				<NavMain items={navItems} />
 			</SidebarContent>
-			<SidebarFooter>
+			<SidebarFooter className="border-t pb-3">
 				<SidebarMenu>
-					<SidebarMenuItem className="px-3 pt-2">
+					<SidebarMenuItem className="px-1 pt-2">
 						<LanguageSwitcher />
 					</SidebarMenuItem>
 					<SidebarMenuItem>
-						<div className="flex flex-col items-start px-3 py-2">
+						<div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 pt-1 text-xs text-muted-foreground">
 							<a
 								href="https://github.com/guichafy/chrome-extension-debug-buddy"
 								target="_blank"
 								rel="noopener noreferrer"
-								className="text-sm font-semibold hover:underline text-primary"
+								className="font-medium text-foreground hover:underline"
 							>
 								{t('sidebar.contribute')}
 							</a>
-							<span className="text-xs text-muted-foreground">
-								{t('sidebar.version', { version })}
-							</span>
-							<span className="text-xs text-muted-foreground">{t('sidebar.copyright')}</span>
+							<span className="text-[11px]">{t('sidebar.version', { version })}</span>
+							<span className="text-[11px]">{t('sidebar.copyright')}</span>
 						</div>
 					</SidebarMenuItem>
 				</SidebarMenu>
