@@ -9,6 +9,7 @@ import { RrwebPlayer } from '@/components/replay/RrwebPlayer';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useReplayPlayhead } from '@/hooks/useReplayPlayhead';
+import { replayCutoff } from '@/lib/session/replayCutoff';
 import { sessionStore } from '@/lib/session/storage';
 import type { RrwebEvent, Session, SessionEvent } from '@/lib/session/types';
 
@@ -76,7 +77,7 @@ export function ReplayPage() {
 	// (no-fallbacks: o player só monta com array real e ≥ 2 eventos).
 	const rrwebEvents: RrwebEvent[] | undefined = session.rrwebEvents;
 	const hasRrweb = !!rrwebEvents && rrwebEvents.length >= 2;
-	const cutoffTimestamp = session.startedAt + playhead.currentMs;
+	const cutoffTimestamp = replayCutoff(rrwebEvents, playhead.currentMs);
 	const visibleEvents = session.events.filter(
 		(e) => enabled[e.type] && e.timestamp <= cutoffTimestamp,
 	);

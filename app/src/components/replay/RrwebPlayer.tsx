@@ -176,6 +176,11 @@ export const RrwebPlayer = forwardRef<RrwebPlayerHandle, Props>(function RrwebPl
 				const ms = typeof p === 'number' ? p : p.payload;
 				onTimeUpdate(ms);
 			});
+			// O último `ui-update-current-time` pode sair um frame antes do fim: sem
+			// isto o playhead pararia a poucos ms da duração total.
+			player.addEventListener('finish', () => {
+				onTimeUpdate(events[events.length - 1].timestamp - events[0].timestamp);
+			});
 		}
 
 		return () => {
