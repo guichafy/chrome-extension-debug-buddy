@@ -56,6 +56,7 @@ Skip this section if it's already done. Secrets live in the **`ChromeStore` GitH
 | Secret | What it is | How to get |
 |---|---|---|
 | `CWS_EXTENSION_ID` | The extension's CWS ID (long string in dashboard URL after `/detail/`) | https://chrome.google.com/webstore/devconsole |
+| `CWS_PUBLISHER_ID` | Publisher ID required by the Chrome Web Store API v2 | Developer Dashboard → Publisher Settings |
 | `CWS_CLIENT_ID` | OAuth2 client ID (type: **Desktop app**) for the CWS API | Google Cloud Console → APIs → Credentials |
 | `CWS_CLIENT_SECRET` | OAuth2 client secret | Same place |
 | `CWS_REFRESH_TOKEN` | Long-lived OAuth2 refresh token | Run `npx -y chrome-webstore-upload-keys` locally, follow the browser prompt; the terminal prints the token. Use the same Google account that owns the extension on the Web Store. |
@@ -87,7 +88,7 @@ The `Release` workflow creates the GitHub Release and immediately chains the Chr
 4. Click "Run workflow" and watch the action complete.
 
 **Option C — Local CLI (for hot-patching or testing):**
-1. Set the four `CWS_*` env vars in your shell (use a password manager, not `.env` checked into git).
+1. Set the five `CWS_*` env vars in your shell (use a password manager, not `.env` checked into git).
 2. `cd app && npm run publish:cws` (upload-only draft) OR `npm run publish:cws -- --publish` (auto-publish).
 
 **Option D — Dry run (just build the ZIP, don't upload):**
@@ -133,7 +134,7 @@ The PR CI (`ci.yml`) only triggers on `pull_request`, not `push`, so the bot's c
 - **Release workflow failed at `git push`:** The bot doesn't have permission. Check `permissions: contents: write` is set in the workflow YAML (should be).
 - **`lint:ext` fails on release:** The PR CI step would have caught it; if it slipped through, fix the manifest issue and reland on a new fix commit.
 - **CWS upload fails with `invalid_grant`:** The refresh token expired or was revoked. Regenerate via `npx -y chrome-webstore-upload-keys` (uses the same OAuth client) and update the `CWS_REFRESH_TOKEN` secret in the `ChromeStore` environment.
-- **Workflow fails with "secret not found":** The `Publish to Chrome Web Store` job needs `environment: ChromeStore` set. Check that all four secrets (`CWS_EXTENSION_ID`, `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`) exist on that environment, not on repo-level Actions secrets.
+- **Workflow fails with "secret not found":** The `Publish to Chrome Web Store` job needs `environment: ChromeStore` set. Check that all five secrets (`CWS_EXTENSION_ID`, `CWS_PUBLISHER_ID`, `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`) exist on that environment, not on repo-level Actions secrets.
 - **Version mismatch between `package.json` and `manifest.json`:** Should never happen — `sync-manifest-version.mjs` keeps them in sync via the exec plugin. If they diverge, manually patch and reland on a new fix commit.
 - **Need to roll back a release:** Chrome Web Store doesn't support deleting a published version. Best path: bump a patch version with the rollback as a `fix:` commit and republish. The bad version stays in the store but new installs get the patched one.
 - **`workflow_dispatch` button doesn't appear:** Only repo collaborators with `Actions` write permission can trigger it. Ask a maintainer.
