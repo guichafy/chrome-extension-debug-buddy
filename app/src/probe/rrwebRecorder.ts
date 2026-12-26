@@ -28,37 +28,48 @@ export interface RrwebMaskOpts {
 	emit: NonNullable<RrwebRecordOptions['emit']>;
 }
 
-// Helper puro testável — monta o objeto de opções de rrweb.record() a partir
-// das flags de privacidade. Não chama record() diretamente.
+const MASKED = '[REDACTED]';
+
+// Comparados com `name` e `id` em minúsculas e só com letras.
+const SENSITIVE_FIELD_NAME =
+	/password|passwd|senha|cvv|cvc|securitycode|codigoseguranca|cardnum|ccnum|creditcard|numerocartao|numerodocartao/;
+
+// Senha, cartão e CVV: mascarados em qualquer configuração. Senha revelada (o
+// input vira `text`) continua sendo senha: o rrweb a marca com o atributo abaixo.
+function isSensitiveField(element: HTMLElement | null): boolean {
+	if (!element) return false;
+	if (element.getAttribute('type')?.toLowerCase() === 'password') return true;
+	if (element.hasAttribute('data-rr-is-password')) return true;
+	const autocomplete = element.getAttribute('autocomplete')?.toLowerCase().split(/\s+/) ?? [];
+	if (autocomplete.some((token) => token.startsWith('cc-') || token.endsWith('-password'))) {
+		return true;
+	}
+	return ['name', 'id'].some((attribute) =>
+		SENSITIVE_FIELD_NAME.test(
+			(element.getAttribute(attribute) ?? '').toLowerCase().replace(/[^a-z]/g, ''),
+		),
+	);
+}
+
+// Monta as opções de rrweb.record() a partir das flags de privacidade.
 export function buildRrwebOptions(opts: RrwebMaskOpts): RrwebRecordOptions {
-	const allInputs = {
-		password: true,
-		color: true,
-		date: true,
-		'datetime-local': true,
-		email: true,
-		month: true,
-		number: true,
-		range: true,
-		search: true,
-		tel: true,
-		text: true,
-		time: true,
-		url: true,
-		week: true,
+	// O rrweb só chama `maskInputFn` para as tags e tipos ligados aqui. A tag
+	// `input` cobre todos os tipos, inclusive `hidden`, mas não consta na tipagem.
+	const maskInputOptions: Record<string, boolean> = {
+		input: true,
 		textarea: true,
-		select: true,
+		// Ligado, o rrweb também omite a opção selecionada do snapshot.
+		select: opts.maskAllInputs,
 	};
-	const passwordOnly = { password: true };
 	return {
 		emit: opts.emit,
 		recordCanvas: opts.recordCanvas,
 		maskTextSelector: opts.maskTextSelector,
-		maskInputOptions: opts.maskAllInputs ? allInputs : passwordOnly,
+		maskInputOptions,
 		maskInputFn: (text: string, element: HTMLElement | null) => {
-			const ac = (element as HTMLInputElement | null)?.getAttribute?.('autocomplete') ?? '';
-			if (ac.startsWith('cc-')) return '[REDACTED]';
-			return text;
+			// Campo vazio não tem o que esconder, e mascará-lo o mostraria preenchido.
+			if (text === '') return text;
+			return opts.maskAllInputs || isSensitiveField(element) ? MASKED : text;
 		},
 	};
 }
