@@ -33,6 +33,7 @@
     "package": "node scripts/publish-cws.mjs --dry-run",
     "publish:cws": "node scripts/publish-cws.mjs",
     "prepare": "cd .. && husky",
+    "icons:generate": "node scripts/generate-icons.mjs",
     "docs:screenshots": "npm run build && playwright test -c playwright.docs.config.ts"
   },
   "lint-staged": {

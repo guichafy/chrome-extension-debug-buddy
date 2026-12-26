@@ -18,6 +18,6 @@ Screenshots are numbered in the intended upload order (the store accepts up
 to 5). Promo tiles cannot be localized, so they are English only. Requirements:
 [developer.chrome.com/docs/webstore/images](https://developer.chrome.com/docs/webstore/images).
 
-The extension UI supports English and Portuguese (Brazil); the English store
-screenshots currently still show English captions over Portuguese captures until
-regenerated with the English locale.
+The extension UI supports English and Portuguese (Brazil); `screenshots/en/`
+and `promo-marquee-1400x560.jpg` use real English UI captures, while
+`screenshots/pt_BR/` uses Portuguese (Brazil) UI captures.
