@@ -11,9 +11,8 @@ import type {
 import { i18n } from '@/i18n/instance';
 
 // Spec de um preset. `stage` define o estágio da regra resultante; `actions`
-// é o array já encadeado (ex.: mock atrasado vira [requestDelay, mock] no
-// Request stage). Quando o preset é só mock no Response stage, `actions`
-// fica com um único item.
+// é o array já encadeado (ex.: mock atrasado vira [requestDelay, mock]). Todo
+// preset de mock roda no Request stage: o servidor não chega a ser chamado.
 // `name`/`description` são getters: resolvem no idioma ativo da UI a cada
 // leitura (textos em rules:presets.<chave>).
 export interface PresetSpec {
@@ -26,7 +25,7 @@ export interface PresetSpec {
 type PresetBody = Pick<PresetSpec, 'stage' | 'actions'>;
 
 const mockResponse = (mock: MockAction): PresetBody => ({
-	stage: 'response',
+	stage: 'request',
 	actions: [mock],
 });
 

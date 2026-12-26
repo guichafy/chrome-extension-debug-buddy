@@ -40,13 +40,13 @@ export type QuickMockActionType = 'mock' | 'breakpoint' | 'transform' | 'request
 
 // Prefixo do nome da regra gerada = rótulo do tipo (rules:actionTypes.<tipo>).
 
-// Stage natural de cada tipo no fluxo Quick Mock. Mock substitui a resposta
-// (Response stage é o uso mais comum a partir de uma request capturada — o
-// usuário viu o body real e quer reusar como mock). Transform precisa do
-// body real (Response). Breakpoint pós-rede também faz sentido como default
-// quando o usuário pega uma request existente. RequestDelay é o único pré-rede.
-const STAGE_BY_TYPE: Record<QuickMockActionType, RuleStage> = {
-	mock: 'response',
+// Stage padrão de cada tipo, usado pelo Quick Mock e pelo wizard. Mock roda no
+// Request stage: promete não chamar o servidor, e no Response stage um POST
+// mockado seria executado de verdade. Transform precisa do body real
+// (Response). Breakpoint pós-rede também faz sentido como default quando o
+// usuário pega uma request existente.
+export const DEFAULT_STAGE_BY_TYPE: Readonly<Record<QuickMockActionType, RuleStage>> = {
+	mock: 'request',
 	breakpoint: 'response',
 	transform: 'response',
 	requestDelay: 'request',
@@ -173,7 +173,11 @@ export function buildRuleDraftFromRequest(
 	}
 
 	const action = buildActionForType(options.type, request);
-	const stage = STAGE_BY_TYPE[options.type];
+	// Header de resposta só existe depois da rede: um mock que depende dele
+	// precisa rodar no Response stage para poder casar.
+	const needsResponse = options.headerMatchers.some((h) => h.headerType === 'response');
+	const stage =
+		options.type === 'mock' && needsResponse ? 'response' : DEFAULT_STAGE_BY_TYPE[options.type];
 
 	const draft: RuleDraft = {
 		name: i18n.t('rules:quickMock.ruleName', {

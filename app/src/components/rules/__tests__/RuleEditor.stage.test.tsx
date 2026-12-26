@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import type { Rule } from '@/types/rules';
 import RuleEditor from '../RuleEditor';
@@ -39,12 +40,39 @@ describe('RuleEditor — dropdown de stage', () => {
 		expect(screen.getByTestId('rule-wizard-stage-locked')).toBeInTheDocument();
 	});
 
-	test('em mode=create dropdown começa em Response (default histórico)', () => {
+	test('em mode=create dropdown começa em Request (mock não chama o servidor)', () => {
 		render(<RuleEditor open mode="create" onOpenChange={vi.fn()} onSave={vi.fn()} />);
 		fireEvent.click(screen.getByTestId('preset-blank'));
 		const trigger = screen.getByTestId('rule-wizard-stage-trigger');
-		expect(trigger).toHaveTextContent(/Response/);
+		expect(trigger).toHaveTextContent(/Request/);
 		expect(trigger).not.toBeDisabled();
+	});
+
+	test('o stage acompanha o padrão do tipo escolhido e volta a Request no mock', () => {
+		render(<RuleEditor open mode="create" onOpenChange={vi.fn()} onSave={vi.fn()} />);
+		fireEvent.click(screen.getByTestId('preset-blank'));
+		const trigger = screen.getByTestId('rule-wizard-stage-trigger');
+		fireEvent.click(screen.getByTestId('rule-wizard-type-card-breakpoint'));
+		expect(trigger).toHaveTextContent(/Response/);
+		fireEvent.click(screen.getByTestId('rule-wizard-type-card-transform'));
+		expect(trigger).toHaveTextContent(/Response/);
+		fireEvent.click(screen.getByTestId('rule-wizard-type-card-mock'));
+		expect(trigger).toHaveTextContent(/Request/);
+	});
+
+	test('um stage escolhido no seletor é mantido ao trocar para um tipo válido nele', async () => {
+		const user = userEvent.setup();
+		render(<RuleEditor open mode="create" onOpenChange={vi.fn()} onSave={vi.fn()} />);
+		await user.click(screen.getByTestId('preset-blank'));
+		const trigger = screen.getByTestId('rule-wizard-stage-trigger');
+		await user.click(trigger);
+		await user.click(await screen.findByTestId('rule-wizard-stage-option-response'));
+		await user.click(screen.getByTestId('rule-wizard-type-card-breakpoint'));
+		await user.click(screen.getByTestId('rule-wizard-type-card-mock'));
+		expect(trigger).toHaveTextContent(/Response/);
+		expect(screen.getByTestId('rule-wizard-type-card-mock')).toHaveTextContent(
+			/Chama o servidor e descarta a resposta dele/,
+		);
 	});
 
 	test('clicar no card requestDelay força stage=request automaticamente', async () => {

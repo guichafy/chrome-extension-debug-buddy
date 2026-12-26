@@ -29,6 +29,30 @@ const baseOptions = (overrides: Partial<BuildRuleDraftOptions> = {}): BuildRuleD
 	...overrides,
 });
 
+describe('buildRuleDraftFromRequest — estágio', () => {
+	test.each([
+		['mock', 'request'],
+		['requestDelay', 'request'],
+		['transform', 'response'],
+		['breakpoint', 'response'],
+	] as const)('%s nasce no estágio %s', (type, stage) => {
+		const result = buildRuleDraftFromRequest(baseRequest(), baseOptions({ type }));
+		if (!result.ok) throw new Error('esperava ok');
+		expect(result.draft.stage).toBe(stage);
+	});
+
+	test('mock condicionado a header de resposta precisa do estágio response', () => {
+		const result = buildRuleDraftFromRequest(
+			baseRequest(),
+			baseOptions({
+				headerMatchers: [{ headerType: 'response', name: 'x-env', value: 'staging' }],
+			}),
+		);
+		if (!result.ok) throw new Error('esperava ok');
+		expect(result.draft.stage).toBe('response');
+	});
+});
+
 describe('buildRuleDraftFromRequest — matchers compartilhados', () => {
 	test('gera matchers de URL (host+pathname) e método para todos os types', () => {
 		for (const type of ['mock', 'breakpoint', 'transform', 'requestDelay'] as const) {

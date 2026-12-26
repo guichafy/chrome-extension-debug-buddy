@@ -24,6 +24,8 @@ const ruleEditor: Translation<typeof source> = {
 	},
 	typeDescriptions: {
 		mock: 'Does not call the server — returns the mocked response.',
+		mockAfterResponse:
+			'Calls the server and discards its response — returns the mocked response. Use the Request stage to skip the call.',
 		transform: 'Calls the server and applies changes to the response.',
 		requestDelay: 'Delays the response before returning it to the client.',
 		breakpoint: 'Pauses before responding and lets you edit the response in flight.',

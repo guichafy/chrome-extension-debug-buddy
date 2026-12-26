@@ -22,6 +22,8 @@ const ruleEditor = {
 	},
 	typeDescriptions: {
 		mock: 'Não chama o servidor — retorna a resposta mockada.',
+		mockAfterResponse:
+			'Chama o servidor e descarta a resposta dele — retorna a resposta mockada. Use o estágio Request para não chamar.',
 		transform: 'Chama o servidor e aplica modificações na resposta.',
 		requestDelay: 'Atrasa a resposta antes de devolver ao cliente.',
 		breakpoint: 'Pausa antes de responder e permite editar a resposta em voo.',
