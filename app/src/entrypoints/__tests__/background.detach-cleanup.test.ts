@@ -1,6 +1,7 @@
 import { recorder } from '@/lib/session/recorder';
 import { _resetForTests, sessionStore } from '@/lib/session/storage';
 import { installBackgroundChromeStubs } from '@/test/backgroundChromeStubs';
+import { createDebuggerSendCommandMock } from '@/test/chromeEventMock';
 import type { Rule } from '@/types/rules';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -73,6 +74,25 @@ function getDebuggingStatus(): boolean {
 		| { isDebugging?: boolean }
 		| undefined;
 	return response?.isDebugging === true;
+}
+
+function getPendingResponses(): Record<string, unknown> {
+	const response = sendToBackground({ action: 'getPendingResponses' }) as
+		| { pendingResponses?: Record<string, unknown> }
+		| undefined;
+	return response?.pendingResponses ?? {};
+}
+
+function getAllRequests(): Record<string, unknown> {
+	const response = sendToBackground({ action: 'getAllRequests' }) as
+		| { allRequests?: Record<string, unknown> }
+		| undefined;
+	return response?.allRequests ?? {};
+}
+
+function disableRecording(): void {
+	(chrome.storage.local as unknown as { _data: Record<string, unknown> })._data.recordingDisabled =
+		true;
 }
 
 function callsFor(method: string): unknown[][] {
@@ -280,5 +300,143 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 			errorText: 'net::ERR_ABORTED',
 		});
 		expect(_testPendingRequestModifiedSize()).toBe(0);
+	});
+
+	test('Network.loadingFailed poda pendingInterceptions de breakpoint no Request stage', async () => {
+		seedRules([breakpointRule('/api/echo')]);
+		disableRecording();
+		const { _testStartDebugging } = await import('../background');
+		await _testStartDebugging(123);
+
+		stubs.debuggerOnEvent.emit(
+			{ tabId: 123 },
+			'Fetch.requestPaused',
+			pausedParams({ requestId: 'fetch-fail', networkId: 'net-fail' }),
+		);
+		await waitUntil(() => Object.keys(getPendingInterceptions()).includes('fetch-fail'));
+
+		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Network.loadingFailed', {
+			requestId: 'net-fail',
+			errorText: 'net::ERR_ABORTED',
+		});
+
+		await waitUntil(() => Object.keys(getPendingInterceptions()).length === 0);
+		expect(getPendingInterceptions()).toEqual({});
+	});
+
+	test('Network.loadingFailed poda pending de breakpoint no Response stage e marca isWaiting=false', async () => {
+		seedRules([
+			makeRule({
+				id: 'rule-response-breakpoint',
+				stage: 'response',
+				matchers: [{ type: 'url', enabled: true, pattern: '/api/echo', isRegex: false }],
+				actions: [{ type: 'breakpoint', enabled: true, description: 'pausa resposta' }],
+			}),
+		]);
+		disableRecording();
+		const { _testStartDebugging } = await import('../background');
+		stubs.sendCommand.mockImplementation(
+			createDebuggerSendCommandMock((_target, method) =>
+				method === 'Fetch.getResponseBody' ? { body: '{"ok":true}', base64Encoded: false } : {},
+			),
+		);
+		await _testStartDebugging(123);
+
+		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Fetch.requestPaused', {
+			requestId: 'fetch-resp',
+			networkId: 'net-resp',
+			request: { url: 'https://example.com/api/echo', method: 'GET', headers: {} },
+			resourceType: 'Fetch',
+			responseStatusCode: 200,
+			responseStatusText: 'OK',
+			responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+		});
+		await waitUntil(() => Object.keys(getPendingInterceptions()).includes('fetch-resp'));
+		expect(getPendingResponses()).toHaveProperty('fetch-resp');
+
+		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Network.loadingFailed', {
+			requestId: 'net-resp',
+			errorText: 'net::ERR_ABORTED',
+		});
+
+		await waitUntil(() => Object.keys(getPendingInterceptions()).length === 0);
+		expect(getPendingInterceptions()).toEqual({});
+		expect(getPendingResponses()).toEqual({});
+		expect((getAllRequests()['fetch-resp'] as { isWaiting?: boolean } | undefined)?.isWaiting).toBe(
+			false,
+		);
+	});
+
+	test('stopDebugging marca pending liberadas como isWaiting=false antes de limpar', async () => {
+		seedRules([
+			makeRule({
+				id: 'rule-response-breakpoint-stop',
+				stage: 'response',
+				matchers: [{ type: 'url', enabled: true, pattern: '/api/echo', isRegex: false }],
+				actions: [{ type: 'breakpoint', enabled: true, description: 'pausa resposta' }],
+			}),
+		]);
+		disableRecording();
+		const { _testStartDebugging, _testStopDebugging } = await import('../background');
+		stubs.sendCommand.mockImplementation(
+			createDebuggerSendCommandMock((_target, method) =>
+				method === 'Fetch.getResponseBody' ? { body: '{"ok":true}', base64Encoded: false } : {},
+			),
+		);
+		await _testStartDebugging(123);
+
+		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Fetch.requestPaused', {
+			requestId: 'fetch-stop',
+			networkId: 'net-stop',
+			request: { url: 'https://example.com/api/echo', method: 'GET', headers: {} },
+			resourceType: 'Fetch',
+			responseStatusCode: 200,
+			responseStatusText: 'OK',
+			responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+		});
+		await waitUntil(() => Object.keys(getPendingInterceptions()).includes('fetch-stop'));
+
+		const sendMessageMock = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
+		sendMessageMock.mockClear();
+		await _testStopDebugging();
+
+		const requestUpdated = sendMessageMock.mock.calls
+			.map(
+				(call) =>
+					call[0] as {
+						action?: string;
+						requestId?: string;
+						updates?: { isWaiting?: boolean };
+					},
+			)
+			.find(
+				(message) =>
+					message?.action === 'requestUpdated' &&
+					message.requestId === 'fetch-stop' &&
+					message.updates?.isWaiting === false,
+			);
+		expect(requestUpdated).toBeDefined();
+	});
+
+	test('Page.frameNavigated limpa pendingInterceptions do documento anterior', async () => {
+		seedRules([breakpointRule('/api/echo')]);
+		disableRecording();
+		const { _testStartDebugging } = await import('../background');
+		await _testStartDebugging(123);
+
+		stubs.debuggerOnEvent.emit(
+			{ tabId: 123 },
+			'Fetch.requestPaused',
+			pausedParams({ requestId: 'fetch-nav', networkId: 'net-nav' }),
+		);
+		await waitUntil(() => Object.keys(getPendingInterceptions()).includes('fetch-nav'));
+
+		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Page.frameNavigated', {
+			frame: { url: 'https://example.com/next', parentId: null },
+		});
+
+		await waitUntil(() => Object.keys(getPendingInterceptions()).length === 0);
+		expect(getPendingInterceptions()).toEqual({});
+		await new Promise((resolve) => setTimeout(resolve, 20));
 	});
 });

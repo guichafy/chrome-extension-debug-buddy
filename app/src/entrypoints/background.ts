@@ -1168,11 +1168,30 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 // chrome.webNavigation.onCommitted, eliminando a permissão `webNavigation`.
 // O probe já foi re-injetado pelo content_script via document_start; o
 // sendMessage apenas dispara o início do scan.
+// Navegação cross-document do main frame invalida qualquer pending do documento
+// anterior: o Chrome descarta as requests pausadas antigas e a UI não deve
+// mostrar fantasmas.
+function clearPendingRequestsOnNavigation(): void {
+	const pendingIds = new Set<string>([
+		...Object.keys(pendingResponses),
+		...pendingInterceptions.keys(),
+	]);
+	pendingResponses = {};
+	pendingInterceptions.clear();
+	pendingRequestModified.clear();
+	for (const requestId of pendingIds) {
+		void patchRequest(requestId, { isWaiting: false }).catch((err) => {
+			console.warn(`[interception] falha ao limpar pending ${requestId} após navegação:`, err);
+		});
+	}
+}
+
 async function handleTopFrameNavigation(details: {
 	tabId: number;
 	url: string;
 	timeStamp: number;
 }): Promise<void> {
+	clearPendingRequestsOnNavigation();
 	// Não resetamos `recommendationEngine` nem `liveSnapshotByTab` aqui: o painel
 	// Live Insights deve acumular insights de todos os hosts visitados durante a
 	// sessão de interceptação. O dedup do engine (ruleId|host|path) já evita
@@ -2680,6 +2699,16 @@ async function stopDebugging(): Promise<boolean> {
 					console.error(`Error continuing request ${requestId}:`, error);
 				}
 			}
+			// A UI precisa parar de mostrar a request como pendente antes de
+			// `cleanupLocalSessionState` zerar `allRequests`.
+			try {
+				await patchRequest(requestId, { isWaiting: false });
+			} catch (patchError) {
+				console.warn(
+					`[interception] falha ao marcar ${requestId} como não pendente no stop:`,
+					patchError,
+				);
+			}
 		}
 
 		// Disable Fetch domain
@@ -2772,10 +2801,24 @@ function debuggerEventListener(
 
 	if (message.startsWith('Network.')) {
 		if (message === 'Network.loadingFailed') {
-			// Descarta também o snapshot de requestModify pendente: se a request
-			// falhou entre os stages, o Response stage nunca o consumiria.
+			// Descarta o snapshot de requestModify e eventuais pendências de
+			// breakpoint da request que falhou — nenhuma delas poderá ser resolvida.
 			const failedFetchRequestId = timingTracker.discardByNetworkId(params?.requestId);
-			if (failedFetchRequestId) pendingRequestModified.delete(failedFetchRequestId);
+			if (failedFetchRequestId) {
+				pendingRequestModified.delete(failedFetchRequestId);
+				const hadPending =
+					pendingInterceptions.delete(failedFetchRequestId) ||
+					Object.hasOwn(pendingResponses, failedFetchRequestId);
+				if (hadPending) {
+					delete pendingResponses[failedFetchRequestId];
+					void patchRequest(failedFetchRequestId, { isWaiting: false }).catch((err) => {
+						console.warn(
+							`[interception] falha ao limpar pending ${failedFetchRequestId} após loadingFailed:`,
+							err,
+						);
+					});
+				}
+			}
 		} else {
 			timingTracker.handleNetworkEvent(message, params);
 		}
@@ -3098,6 +3141,10 @@ async function handleRequestPaused(params: any): Promise<void> {
 			pendingRequestModified.set(requestId, requestModified);
 			// Linka o fetchId já no Request stage para que Network.loadingFailed
 			// consiga localizar e podar o snapshot se a resposta nunca chegar.
+			timingTracker.linkFetchId(networkId, requestId);
+		} else if (result.terminated && result.terminalKind === 'breakpoint') {
+			// Linka o fetchId para que loadingFailed consiga podar a pending se a
+			// request pausada morrer antes da aprovação.
 			timingTracker.linkFetchId(networkId, requestId);
 		}
 		return;
