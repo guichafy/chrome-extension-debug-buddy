@@ -288,6 +288,20 @@ export const recorder = {
 		});
 	},
 
+	/**
+	 * Exclui a sessão, mesmo em gravação. Passa pela fila de mutações e descarta o
+	 * cache e os flushes agendados: sem isso, o próximo flush gravaria de volta a
+	 * sessão excluída. Eventos posteriores são recusados como sessão inexistente.
+	 */
+	deleteSession(id: string): Promise<void> {
+		return serializeBySessionId(id, async () => {
+			await sessionStore.delete(id);
+			cancelScheduledFlush(id);
+			sessionCache.delete(id);
+			runtime.delete(id);
+		});
+	},
+
 	addPage(sessionId: string, detection: PageDetection): Promise<void> {
 		return serializeBySessionId(sessionId, async () => {
 			const s = await getCachedOrLoad(sessionId);

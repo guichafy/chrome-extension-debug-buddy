@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { _resetForTests, sessionStore } from '@/lib/session/storage';
@@ -60,5 +60,17 @@ describe('SessionsPage', () => {
 		});
 		expect(screen.getByText('https://example/a')).toBeInTheDocument();
 		expect(screen.getByText('https://example/b')).toBeInTheDocument();
+	});
+
+	it('mostra o motivo quando a exclusão falha', async () => {
+		await sessionStore.put(sess('a', 1));
+		sendMessageMock.mockResolvedValue({ ok: false, error: 'disco cheio' });
+		render(
+			<MemoryRouter>
+				<SessionsPage />
+			</MemoryRouter>,
+		);
+		fireEvent.click(await screen.findByRole('button', { name: 'Excluir' }));
+		expect(await screen.findByRole('alert')).toHaveTextContent('disco cheio');
 	});
 });

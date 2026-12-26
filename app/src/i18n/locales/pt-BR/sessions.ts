@@ -5,6 +5,7 @@ const sessions = {
 		title: 'Sessões salvas',
 		retention: '{{saved}} / {{limit}} (limite de retenção)',
 		empty: 'Nenhuma sessão salva. Inicie uma gravação para criar a primeira.',
+		deleteFailed: 'Falha ao excluir a sessão: {{error}}',
 	},
 	row: {
 		inProgress: 'em andamento',

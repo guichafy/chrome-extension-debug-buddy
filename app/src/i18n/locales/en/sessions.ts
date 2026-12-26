@@ -6,6 +6,7 @@ const sessions: Translation<typeof source> = {
 		title: 'Saved sessions',
 		retention: '{{saved}} / {{limit}} (retention limit)',
 		empty: 'No saved sessions. Start a recording to create the first one.',
+		deleteFailed: 'Could not delete the session: {{error}}',
 	},
 	row: {
 		inProgress: 'in progress',

@@ -1819,25 +1819,7 @@ const handleStopRecording: ActionHandler = (message, sender, sendResponse) => {
 		// não retorna mais essa session porque endedAt foi setado).
 		const session = await sessionStore.get(msg.sessionId as string);
 		await recorder.stopSession(msg.sessionId as string);
-		if (session?.tabId !== undefined) {
-			// Desativa Runtime e Log antes do probeIdle.
-			try {
-				await chrome.debugger.sendCommand({ tabId: session.tabId }, 'Runtime.disable');
-				await chrome.debugger.sendCommand({ tabId: session.tabId }, 'Log.disable');
-			} catch {
-				// Debugger pode ter detached entre stopSession e disable; ignorar.
-			}
-			try {
-				await chrome.tabs.sendMessage(session.tabId, { action: '__rrweb_stop' });
-			} catch {
-				// Tab pode ter fechado; ignorar (probe idle cobre o resto).
-			}
-			try {
-				await chrome.tabs.sendMessage(session.tabId, { action: 'probeIdle' });
-			} catch {
-				// Tab pode ter fechado; ignorar.
-			}
-		}
+		if (session) await stopCaptureInTab(session.tabId);
 		return { ok: true };
 	})(message, sender, sendResponse);
 };
@@ -1961,7 +1943,19 @@ const handleGetRecordingStatus: ActionHandler = (message, sender, sendResponse) 
 
 const handleDeleteSession: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async (msg) => {
-		await sessionStore.delete(msg.sessionId as string);
+		const sessionId = requireField(
+			'sessionId',
+			msg.sessionId,
+			(v): v is string => typeof v === 'string' && v.length > 0,
+		);
+		const session = await sessionStore.get(sessionId);
+		await recorder.deleteSession(sessionId);
+		// Excluir durante a gravação também a encerra: a página não deve seguir
+		// capturando para uma sessão que não existe.
+		if (session?.endedAt === null) {
+			await stopCaptureInTab(session.tabId);
+			broadcastRecordingState({ tabId: session.tabId, active: false, sessionId });
+		}
 		return { ok: true };
 	})(message, sender, sendResponse);
 };
@@ -2685,6 +2679,25 @@ function isDebuggerDetachedError(error: unknown): boolean {
 	);
 }
 
+// Desliga as fontes de eventos de uma gravação: console/exceções via CDP, rrweb e
+// probe na página. Cada passo é independente — a aba pode ter fechado e o debugger
+// pode ter sido desanexado por outro caminho.
+async function stopCaptureInTab(tabId: number): Promise<void> {
+	try {
+		await chrome.debugger.sendCommand({ tabId }, 'Runtime.disable');
+		await chrome.debugger.sendCommand({ tabId }, 'Log.disable');
+	} catch {
+		// Debugger já desanexado.
+	}
+	for (const action of ['__rrweb_stop', 'probeIdle']) {
+		try {
+			await chrome.tabs.sendMessage(tabId, { action });
+		} catch {
+			// Aba já fechada.
+		}
+	}
+}
+
 // Encerra qualquer sessão de gravação ativa associada à tab. Usado tanto pelo
 // stopDebugging (com debugger ainda anexado) quanto pelo detach externo.
 // stopSession é idempotente; se a sessão já foi parada (usuário clicou
@@ -2692,22 +2705,7 @@ function isDebuggerDetachedError(error: unknown): boolean {
 async function stopRecordingForTab(tabId: number): Promise<void> {
 	const activeSession = await recorder.getActiveByTab(tabId);
 	if (!activeSession) return;
-	try {
-		await chrome.debugger.sendCommand({ tabId }, 'Runtime.disable');
-		await chrome.debugger.sendCommand({ tabId }, 'Log.disable');
-	} catch {
-		// Debugger pode ter sido detached por outro caminho — ignorar.
-	}
-	try {
-		await chrome.tabs.sendMessage(tabId, { action: '__rrweb_stop' });
-	} catch {
-		// Tab pode ter fechado.
-	}
-	try {
-		await chrome.tabs.sendMessage(tabId, { action: 'probeIdle' });
-	} catch {
-		// Tab pode ter fechado.
-	}
+	await stopCaptureInTab(tabId);
 	await recorder.stopSession(activeSession.id);
 	broadcastRecordingState({ tabId, active: false, sessionId: activeSession.id });
 }

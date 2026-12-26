@@ -272,4 +272,32 @@ describe('recorder debounce flush', () => {
 		const cached = await recorder.getActiveByTab(4);
 		expect(cached!.events).toHaveLength(1); // versão cached
 	});
+
+	test('sessão excluída durante a gravação não é regravada', async () => {
+		const id = await recorder.startSession({
+			tabId: 13,
+			initialUrl: 'https://x',
+			userAgent: 'test',
+			viewportSize: { w: 800, h: 600 },
+			canvasCaptureEnabled: false,
+		});
+		const event = {
+			type: 'console' as const,
+			timestamp: Date.now(),
+			phaseId: `bootstrap-${id}`,
+			source: 'app' as const,
+			level: 'log' as const,
+			args: [{ type: 'string' as const, description: 'x' }],
+		};
+		await recorder.addEvent(id, event);
+		// Mutação já na fila quando a exclusão chega.
+		const queued = recorder.addEvent(id, event);
+		await recorder.deleteSession(id);
+		await queued;
+		await expect(recorder.addEvent(id, event)).rejects.toThrow('não encontrada');
+
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await sessionStore.get(id)).toBeNull();
+		expect(await recorder.getActiveByTab(13)).toBeNull();
+	});
 });
