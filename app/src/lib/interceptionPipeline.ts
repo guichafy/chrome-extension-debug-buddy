@@ -34,7 +34,7 @@ import type {
 	RuleStage,
 	TransformAction,
 } from '@/types/rules';
-import { buildResponseReleaseCommand } from './cdpRelease';
+import { buildRequestContinueParams, buildResponseReleaseCommand } from './cdpRelease';
 
 export type Stage = RuleStage;
 
@@ -373,20 +373,6 @@ async function emitMockFulfill(
 	};
 }
 
-// Comparação rasa de records. Usada para decidir se enviamos o campo
-// `headers` no payload de Fetch.continueRequest (CDP só aceita headers se
-// realmente mudaram — enviar mesma lista é desperdício e dispara o CDP a
-// reprocessar a request paused).
-function shallowEqualHeaders(a: Record<string, string>, b: Record<string, string>): boolean {
-	const ka = Object.keys(a);
-	const kb = Object.keys(b);
-	if (ka.length !== kb.length) return false;
-	for (const k of ka) {
-		if (a[k] !== b[k]) return false;
-	}
-	return true;
-}
-
 function requireResponse(snapshot: ResponseSnapshot | undefined, action: Action): ResponseSnapshot {
 	if (!snapshot) {
 		throw new Error(
@@ -489,15 +475,7 @@ export async function executeChain(
 
 	async function releaseModified(): Promise<void> {
 		if (stage === 'request') {
-			const params: Record<string, unknown> = { requestId };
-			if (requestSnapshot.url !== initial.request.url) params.url = requestSnapshot.url;
-			if (requestSnapshot.method !== initial.request.method) params.method = requestSnapshot.method;
-			if (requestSnapshot.postData !== initial.request.postData) {
-				params.postData = requestSnapshot.postData;
-			}
-			if (!shallowEqualHeaders(requestSnapshot.headers, initial.request.headers)) {
-				params.headers = headersRecordToArray(requestSnapshot.headers);
-			}
+			const params = buildRequestContinueParams(requestId, initial.request, requestSnapshot);
 			await ctx.sendDebuggerCommand('Fetch.continueRequest', params);
 			return;
 		}

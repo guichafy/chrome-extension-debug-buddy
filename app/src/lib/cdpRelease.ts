@@ -10,12 +10,30 @@ import {
 	toCdpResponsePhrase,
 	withUtf8Charset,
 } from '@/domain/http';
-import { diffResponseSnapshots } from '@/domain/modificationDiff';
-import type { QueuedInterception, ResponseSnapshot } from './interceptionPipeline';
+import { diffRequestSnapshots, diffResponseSnapshots } from '@/domain/modificationDiff';
+import type { QueuedInterception, RequestSnapshot, ResponseSnapshot } from './interceptionPipeline';
 
 export interface ReleaseCommand {
 	method: 'Fetch.continueRequest' | 'Fetch.fulfillRequest';
 	params: Record<string, unknown>;
+}
+
+// `Fetch.continueRequest` no Request stage, só com os campos alterados. O corpo
+// é um campo binário do CDP: viaja em base64, enquanto snapshot, diff e UI
+// continuam em texto.
+export function buildRequestContinueParams(
+	requestId: string,
+	original: RequestSnapshot,
+	modified: RequestSnapshot,
+): Record<string, unknown> {
+	const diff = diffRequestSnapshots(original, modified);
+	return {
+		requestId,
+		...(diff?.url !== undefined ? { url: diff.url } : {}),
+		...(diff?.method !== undefined ? { method: diff.method } : {}),
+		...(diff?.headers !== undefined ? { headers: headersRecordToArray(diff.headers) } : {}),
+		...(diff?.postData !== undefined ? { postData: encodeBody(diff.postData, 'text') } : {}),
+	};
 }
 
 // Reconcilia o Record editado com a lista original: headers intocados mantêm

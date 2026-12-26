@@ -70,7 +70,11 @@ import {
 	type RequestSnapshot,
 	type ResponseSnapshot,
 } from '@/lib/interceptionPipeline';
-import { buildPendingReleaseCommand, buildResponseReleaseCommand } from '@/lib/cdpRelease';
+import {
+	buildPendingReleaseCommand,
+	buildRequestContinueParams,
+	buildResponseReleaseCommand,
+} from '@/lib/cdpRelease';
 import { COMPILED_CATALOG } from '@/lib/insights/catalog';
 import { extractBackgroundSignals } from '@/lib/insights/bgSignals';
 import { mergeHits } from '@/lib/insights/mergeHits';
@@ -1537,35 +1541,6 @@ const handleApproveResponseWithEdit: ActionHandler = (message, sender, sendRespo
 //
 // Falhas do CDP propagam — nenhum `try/catch` engole erro silenciosamente.
 
-function buildContinueRequestParams(
-	requestId: string,
-	entry: PendingInterception,
-	edit: Pick<
-		NonNullable<import('@/types/messages').Message['interceptionEdit']>,
-		'url' | 'method' | 'headers' | 'postData'
-	>,
-): Record<string, unknown> {
-	const params: Record<string, unknown> = { requestId };
-	if (edit.url !== undefined && edit.url !== entry.url) {
-		params.url = edit.url;
-	}
-	if (edit.method !== undefined && edit.method !== entry.method) {
-		params.method = edit.method;
-	}
-	if (edit.postData !== undefined && edit.postData !== entry.request.postData) {
-		params.postData = edit.postData;
-	}
-	if (edit.headers !== undefined) {
-		const sameKeys =
-			Object.keys(edit.headers).length === Object.keys(entry.request.headers).length &&
-			Object.keys(edit.headers).every((k) => edit.headers?.[k] === entry.request.headers[k]);
-		if (!sameKeys) {
-			params.headers = headersRecordToArray(edit.headers);
-		}
-	}
-	return params;
-}
-
 // Libera uma request pausada sem edição do usuário. O que as ações anteriores ao
 // breakpoint modificaram faz parte do estado pausado e é enviado junto.
 async function releasePending(requestId: string): Promise<void> {
@@ -1614,9 +1589,13 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 		}
 
 		if (entry.stage === 'request') {
-			// Em Request stage modificamos via continueRequest com payload. O CDP
-			// aceita campos opcionais — só enviamos os que realmente mudaram.
-			const params = buildContinueRequestParams(requestId, entry, edit);
+			const paused: RequestSnapshot = { url: entry.url, method: entry.method, ...entry.request };
+			const params = buildRequestContinueParams(requestId, paused, {
+				url: edit.url ?? paused.url,
+				method: edit.method ?? paused.method,
+				headers: edit.headers ?? paused.headers,
+				postData: edit.postData ?? paused.postData,
+			});
 			await sendDebuggerCommand('Fetch.continueRequest', params);
 			const updates: Partial<InterceptedResponse> = { isWaiting: false, editedAtRuntime: true };
 			if (edit.url !== undefined && edit.url !== entry.url) updates.url = edit.url;
