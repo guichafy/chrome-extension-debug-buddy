@@ -1,4 +1,4 @@
-import { expect, type Page, type Locator } from '@playwright/test';
+import { expect, type BrowserContext, type Page, type Locator } from '@playwright/test';
 
 export interface InteractionSample {
 	action: string;
@@ -70,7 +70,21 @@ export function assertInteractionBudgets(samples: InteractionSample[], live: boo
 	}
 	for (const [action, group] of groups) {
 		const summary = distribution(group.map((sample) => sample.ms));
+		// Com n=5 (e n=1 para paginar/ordenar/filtrar/removerFiltro), o p95
+		// nearest-rank coincide com o máximo: o limite efetivo é 250ms (parado)
+		// / 500ms (captura). O teto de máximo fica como guarda para conjuntos
+		// maiores; ver docs/performance.md.
 		expect(summary.p95, `${action} p95`).toBeLessThan(live ? 500 : 250);
 		expect(summary.max, `${action} máximo`).toBeLessThan(live ? 1000 : 500);
+	}
+}
+
+// tracing.stop pode lançar se o start não aconteceu ou já foi encerrado; não
+// deixe essa falha substituir o erro original do teste.
+export async function stopTracingSafely(context: BrowserContext, path: string): Promise<void> {
+	try {
+		await context.tracing.stop({ path });
+	} catch (error) {
+		console.warn(`[perf] tracing.stop falhou (${path}):`, error);
 	}
 }

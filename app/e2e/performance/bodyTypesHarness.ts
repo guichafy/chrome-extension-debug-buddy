@@ -7,6 +7,7 @@ import {
 	assertInteractionBudgets,
 	distribution,
 	interact,
+	stopTracingSafely,
 	type InteractionSample,
 } from './measurements';
 
@@ -236,7 +237,7 @@ export async function withBodyTypes(
 			const file = testInfo.outputPath('body-types-evidence.json');
 			await writeFile(file, JSON.stringify(evidence, null, 2));
 			await testInfo.attach('body-types-evidence', { path: file, contentType: 'application/json' });
-			await context.tracing.stop({ path: testInfo.outputPath('body-types-first-run-trace.zip') });
+			await stopTracingSafely(context, testInfo.outputPath('body-types-first-run-trace.zip'));
 		} finally {
 			await context.close();
 		}

@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 import { TextDecoder, TextEncoder } from 'node:util';
 import { vi } from 'vitest';
 import { initI18nForTests } from '@/i18n/testing';
+import { createChromeEventMock } from './src/test/chromeEventMock';
 
 // Polyfill para File.prototype.text (ausente em versões antigas do jsdom)
 if (typeof File !== 'undefined' && !File.prototype.text) {
@@ -65,10 +66,7 @@ const storageData: Record<string, unknown> = {};
 	runtime: {
 		sendMessage: vi.fn(),
 		lastError: undefined as { message: string } | undefined,
-		onMessage: {
-			addListener: vi.fn(),
-			removeListener: vi.fn(),
-		},
+		onMessage: createChromeEventMock(),
 		connect: vi.fn().mockReturnValue({
 			onMessage: {
 				addListener: vi.fn(),

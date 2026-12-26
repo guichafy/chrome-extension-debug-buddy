@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { PendingInterception } from '@/lib/interceptionPipeline';
+import type { ChromeEventMock } from '@/test/chromeEventMock';
 import { usePendingInterceptions } from '../usePendingInterceptions';
 
 // O foco aqui são os 3 verbos novos da Phase 5:
@@ -282,21 +283,14 @@ describe('usePendingInterceptions — ignoreAllPending', () => {
 describe('usePendingInterceptions — broadcast', () => {
 	test('newPendingInterception com interception preenchida adiciona à fila sem reload', async () => {
 		makeStubBackground({});
-		const listeners: Array<(msg: unknown) => void> = [];
-		(
-			chrome.runtime.onMessage.addListener as unknown as ReturnType<typeof vi.fn>
-		).mockImplementation((fn: (msg: unknown) => void) => {
-			listeners.push(fn);
-		});
+		const onMessage = chrome.runtime.onMessage as unknown as ChromeEventMock;
 
 		const { result } = renderHook(() => usePendingInterceptions());
 		await waitFor(() => expect(result.current.loading).toBe(false));
 
 		const entry = makePending({ requestId: 'r-new', stage: 'request', url: 'https://broadcast/x' });
 		act(() => {
-			for (const l of listeners) {
-				l({ action: 'newPendingInterception', requestId: 'r-new', interception: entry });
-			}
+			onMessage.emit({ action: 'newPendingInterception', requestId: 'r-new', interception: entry });
 		});
 
 		await waitFor(() =>
@@ -306,22 +300,34 @@ describe('usePendingInterceptions — broadcast', () => {
 
 	test('requestUpdated com isWaiting=false remove a entry local', async () => {
 		makeStubBackground({ r1: makePending({ requestId: 'r1' }) });
-		const listeners: Array<(msg: unknown) => void> = [];
-		(
-			chrome.runtime.onMessage.addListener as unknown as ReturnType<typeof vi.fn>
-		).mockImplementation((fn: (msg: unknown) => void) => {
-			listeners.push(fn);
-		});
+		const onMessage = chrome.runtime.onMessage as unknown as ChromeEventMock;
 
 		const { result } = renderHook(() => usePendingInterceptions());
 		await waitFor(() => expect(Object.keys(result.current.pendingInterceptions)).toContain('r1'));
 
 		act(() => {
-			for (const l of listeners) {
-				l({ action: 'requestUpdated', requestId: 'r1', updates: { isWaiting: false } });
-			}
+			onMessage.emit({ action: 'requestUpdated', requestId: 'r1', updates: { isWaiting: false } });
 		});
 
 		await waitFor(() => expect(result.current.pendingInterceptions).toEqual({}));
+	});
+
+	test('unmount limpa o interval de resync e remove o listener de runtime.onMessage', async () => {
+		vi.useFakeTimers();
+		makeStubBackground({});
+		const onMessage = chrome.runtime.onMessage as unknown as ChromeEventMock;
+
+		const { unmount } = renderHook(() => usePendingInterceptions());
+		await act(async () => {
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(vi.getTimerCount()).toBe(1);
+		expect(onMessage.listenerCount()).toBe(1);
+
+		unmount();
+
+		expect(vi.getTimerCount()).toBe(0);
+		expect(onMessage.listenerCount()).toBe(0);
 	});
 });
