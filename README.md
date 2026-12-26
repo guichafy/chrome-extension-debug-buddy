@@ -295,8 +295,8 @@ opening the extension, because Playwright emulates `en-US` in its pages;
 Architecture notes live in [`docs/architecture.md`](docs/architecture.md) and
 engineering conventions in [`AGENTS.md`](AGENTS.md) (durable decisions in
 [`docs/adr/`](docs/adr/README.md)). Releases
-are automated with semantic-release and uploaded to the Chrome Web Store as a
-draft — see [`app/RELEASING.md`](app/RELEASING.md).
+are automated with semantic-release; the upload to the Chrome Web Store is
+manual — see [`app/RELEASING.md`](app/RELEASING.md).
 
 ## License
 

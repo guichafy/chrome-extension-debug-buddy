@@ -6,8 +6,7 @@ This doc describes how a new version of Debug Buddy reaches the Chrome Web Store
 
 1. Merge a Conventional Commit through a [green PR](../docs/ci.md). The protected `main` branch has no bypass actors.
 2. On a release-worthy change, semantic-release tags the integrated commit and publishes release notes, screenshots and `debug-buddy-x.y.z.zip` on GitHub. The runner stamps the version into the extension before building. Source files on `main` retain their development version.
-3. The same workflow uploads the ZIP as a draft to the Chrome Web Store. Use **Publish to Chrome Web Store** to retry an upload from a GitHub Release.
-4. Open the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) and submit the draft for review.
+3. Uploading to the Chrome Web Store is manual. Download the ZIP from the GitHub Release, upload it in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole) and submit it for review.
 
 ## Step-by-step
 
@@ -31,12 +30,13 @@ If the commits since the last tag include only no-release types, the workflow ex
 1. Check out the full history and run `npm ci`. The PR already covered lint, types, unit tests, E2E, packaging, Semgrep and applicable performance tests.
 2. Run `npx semantic-release`. The commit analyzer calculates the version from tags and Conventional Commits. When no version is due, the workflow exits before building or installing Chromium.
 3. The exec plugin runs `scripts/prepare-release.sh` in the runner. It stamps the package, lockfile and manifest, builds once, validates MV3, creates the ZIP and runs the Playwright tests marked `@release` for visual evidence. A failed preparation prevents tagging.
-4. The tag points to the original commit on `main`. The GitHub plugin publishes the notes, ZIP and evidence PNGs. The publish hook writes version and channel to `$GITHUB_OUTPUT`. Release notes live on GitHub. The checked-in changelog is historical.
-5. For stable versions, `npm run publish:cws -- --artifact x.y.z` checks the archive integrity, extension name, MV3 format and version, then uploads those same bytes as a draft. A failed upload opens an issue linking to the run.
+4. The tag points to the original commit on `main`. The GitHub plugin publishes the notes, ZIP and evidence PNGs. Release notes live on GitHub. The checked-in changelog is historical.
 
-### 3. (One-time setup) Configure CWS secrets
+The workflow ends there: it has no access to the Chrome Web Store credentials.
 
-Skip this section if it's already done. Secrets live in the **`ChromeStore` GitHub Environment** (Settings → Environments → ChromeStore → "Add environment secret"), not at the repo level. The workflow declares `environment: ChromeStore` to scope access. Required:
+### 3. (Optional) Configure CWS secrets
+
+Only needed to upload through the API (Option B or C below); the dashboard upload uses none of them. Secrets live in the **`ChromeStore` GitHub Environment** (Settings → Environments → ChromeStore → "Add environment secret"), not at the repo level. The `Publish to Chrome Web Store` workflow declares `environment: ChromeStore` to scope access. Required:
 
 | Secret | What it is | How to get |
 |---|---|---|
@@ -50,27 +50,23 @@ Add each secret via GitHub → repo Settings → Environments → `ChromeStore` 
 
 ### 4. Publish to Chrome Web Store
 
-The `Release` workflow creates the GitHub Release and immediately chains the Chrome Web Store draft upload in the same job (GitHub prevents `GITHUB_TOKEN`-created releases from triggering a separate `release: published` workflow). The "Submit for review" click stays manual on purpose — it gives a maintainer a chance to eyeball what's about to ship and Google's review queue cannot be aborted once submitted.
+Nothing reaches the store automatically: a maintainer chooses which version ships and when. Google's review queue cannot be aborted once submitted.
 
-**Option A — Automatic on every release (default):**
-1. Merge a Conventional Commit to `main`. The `Release` workflow runs.
-2. When a new `stable` version is published, the same workflow uploads the GitHub Release ZIP as a draft.
-3. Visit the [CWS Developer Dashboard](https://chrome.google.com/webstore/devconsole) → Debug Buddy → confirm the **Draft** column shows the new version → click **"Submit for review"**.
+**Option A — Developer Dashboard (default):**
+1. Download `debug-buddy-x.y.z.zip` from the GitHub Release.
+2. In the [CWS Developer Dashboard](https://chrome.google.com/webstore/devconsole) → Debug Buddy → **Package**, upload the ZIP.
+3. Confirm the **Draft** column shows the new version, then click **"Submit for review"**.
 4. Wait for Google's review (1–48h). You receive an email when it's approved or rejected.
 
-**Pre-releases are skipped.** The chained upload step checks `steps.release.outputs.release_channel == 'stable'`, so non-stable channels don't trigger CWS upload (Chrome Web Store rejects versions with suffixes anyway). Use `workflow_dispatch` on `publish-cws.yml` if you ever need to force-upload manually.
-
-**On failure, an issue is opened.** If the auto-triggered run fails (token expired, network blip, validator regression, etc.), the workflow opens a `CWS publish falhou para vX.Y.Z` issue tagged with the run URL. Fix the underlying issue and re-trigger via `workflow_dispatch`. Requires `issues: write` permission on the workflow's `GITHUB_TOKEN` (declared in the workflow's `permissions` block).
-
-**Environment approval (optional).** The job is scoped to the `ChromeStore` GitHub Environment. If the environment is configured with **Required reviewers** (Settings → Environments → ChromeStore), every run — including the automatic one after release — pauses until a maintainer approves it on the Actions UI. The `Deployment branches and tags` setting on the same environment should be restricted to `main` and the `v*.*.*` tag pattern to keep secrets out of feature-branch workflows.
-
-**Option B — Manual workflow_dispatch (re-runs, hot-fixes):**
+**Option B — Manual workflow_dispatch (upload through the API):**
 1. Actions tab → "Publish to Chrome Web Store" → "Run workflow".
 2. Select `main` and enter the release version as `x.y.z`. The workflow downloads `debug-buddy-x.y.z.zip` from tag `vx.y.z`. A missing or mismatched asset fails the run. Releases through v0.15.1 predate ZIP attachments and require the local process below.
 3. Toggle "Auto-publish to all users":
-   - **Off (default):** Uploads as a draft (same as Option A). Visit the CWS dashboard to "Submit for review" manually.
+   - **Off (default):** Uploads as a draft. Visit the CWS dashboard to "Submit for review" manually.
    - **On:** Skips the draft step — goes straight to Google's review and auto-publishes once approved.
 4. Click "Run workflow" and watch the action complete.
+
+The job is scoped to the `ChromeStore` GitHub Environment. If that environment has **Required reviewers**, each run pauses until a maintainer approves it. Restrict its `Deployment branches and tags` to `main` to keep the secrets out of feature-branch workflows.
 
 **Option C — Local CLI (for hot-patching or testing):**
 1. Set the five `CWS_*` env vars in your shell (use a password manager, not `.env` checked into git).
@@ -125,7 +121,6 @@ It exits 0 on success (even with warnings) and 1 on errors. **Why custom?** Mozi
 | `.github/workflows/ci.yml` | Lint/typecheck/build/lint:ext/test on PRs |
 | `app/.releaserc.json` | semantic-release config |
 | `app/scripts/sync-manifest-version.mjs` | Mirrors package.json version into manifest.json |
-| `app/scripts/notify-release-published.mjs` | Signals `$GITHUB_OUTPUT` after semantic-release publishes |
 | `app/scripts/validate-extension.mjs` | Chrome MV3 manifest validator |
 | `app/scripts/publish-cws.mjs` | Build + ZIP + upload pipeline |
 | `app/scripts/prepare-release.sh` | Stamp the build, validate the ZIP and capture evidence |

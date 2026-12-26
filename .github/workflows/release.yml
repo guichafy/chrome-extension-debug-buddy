@@ -1,5 +1,7 @@
 name: Release
 
+# Cria a tag e a GitHub Release com o ZIP. O envio à Chrome Web Store é manual:
+# pelo dashboard ou pelo workflow `publish-cws.yml`.
 on:
   push:
     branches: [main]
@@ -23,7 +25,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: github.ref == 'refs/heads/main'
-    environment: ChromeStore
     defaults:
       run:
         working-directory: app
@@ -41,30 +42,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run semantic-release
-        id: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx semantic-release
-
-      - name: Publish to Chrome Web Store (rascunho)
-        id: store
-        if: steps.release.outputs.new_version_published == 'true' && steps.release.outputs.release_channel == 'stable'
-        env:
-          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
-          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
-          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-          VERSION: ${{ steps.release.outputs.new_version }}
-        run: npm run publish:cws -- --artifact "$VERSION"
-
-      - name: Abrir issue se o upload na CWS falhar
-        if: failure() && steps.store.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v${{ steps.release.outputs.new_version }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          gh issue create \
-            --title "CWS publish falhou para ${TAG}" \
-            --body "O step *Publish to Chrome Web Store* falhou para a release [\`${TAG}\`](${RUN_URL}). A GitHub Release foi criada mas a extensão NÃO foi enviada ao Chrome Web Store. Investigue os logs do run e re-execute manualmente via Actions → Publish to Chrome Web Store → Run workflow."

@@ -297,8 +297,8 @@ inglês.
 Notas de arquitetura ficam em [`docs/architecture.md`](docs/architecture.md) e
 convenções de engenharia em [`AGENTS.md`](AGENTS.md) (decisões duráveis em
 [`docs/adr/`](docs/adr/README.md)). Os
-releases são automatizados com semantic-release e enviados à Chrome Web Store
-como rascunho — veja [`app/RELEASING.md`](app/RELEASING.md).
+releases são automatizados com semantic-release; o envio à Chrome Web Store é
+manual — veja [`app/RELEASING.md`](app/RELEASING.md).
 
 ## Licença
 

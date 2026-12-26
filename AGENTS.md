@@ -80,7 +80,7 @@ Never run `npm install` in the repository root — there is no root `package.jso
 ## Git & Release Workflow
 
 - **Commit hooks**: Husky 9 (`.husky/`) runs `lint-staged` (Biome) on `pre-commit` and `commitlint` (Conventional Commits) on `commit-msg`.
-- **Branches & PRs**: Never push feature/fix commits directly to `main`. Every push to `main` triggers `.github/workflows/release.yml`, which runs `semantic-release` and uploads new versions to the Chrome Web Store. Always work on a branch and open a PR (`Closes #<n>` when fixing an issue).
+- **Branches & PRs**: Never push feature/fix commits directly to `main`. Every push to `main` triggers `.github/workflows/release.yml`, which runs `semantic-release` and publishes new versions as GitHub Releases. Uploading to the Chrome Web Store is manual. Always work on a branch and open a PR (`Closes #<n>` when fixing an issue).
 - **CI gates**: `.github/workflows/ci.yml` runs `lint`, `typecheck`, `typecheck:performance`, `build`, `lint:ext`, and `test`. `.github/workflows/e2e.yml` and `.github/workflows/performance.yml` run Chromium suites. Run `cd app && npm run verify` before finishing any code change.
 
 ## Further Reading (Progressive Disclosure)
@@ -91,7 +91,7 @@ Load these documents only when working in their area:
 - [docs/adr/README.md](docs/adr/README.md) — Architecture Decision Records and the ADR distillation workflow from `docs/superpowers/`.
 - [docs/superpowers/](docs/superpowers/) — historical and active design specs & implementation plans.
 - [docs/performance.md](docs/performance.md) — real-Chromium performance suite, budgets, and baselines.
-- [app/RELEASING.md](app/RELEASING.md) — automated release & Chrome Web Store publishing pipeline.
+- [app/RELEASING.md](app/RELEASING.md) — automated release pipeline & manual Chrome Web Store upload.
 - [docs/store/README.md](docs/store/README.md) & [docs/store/listing.md](docs/store/listing.md) — Chrome Web Store assets and copy rules.
 
 ## Reusable Agent Skills
