@@ -74,7 +74,7 @@ const HeaderRecordSection: React.FC<HeaderRecordSectionProps> = ({
 					{entries.length}
 				</span>
 			</header>
-			<div className="grid grid-cols-[1fr_1fr_auto] gap-2">
+			<div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_1fr_auto] [&>input]:h-8 [&>input]:text-xs">
 				<Input
 					value={name}
 					onChange={(e) => setName(e.target.value)}
@@ -91,6 +91,8 @@ const HeaderRecordSection: React.FC<HeaderRecordSectionProps> = ({
 				/>
 				<Button
 					type="button"
+					variant="outline"
+					className="h-8 px-2 text-xs"
 					onClick={handleAdd}
 					disabled={name.trim().length === 0 || val.trim().length === 0}
 					data-testid={`${testIdPrefix}-${mode}-add`}
@@ -179,7 +181,7 @@ const RemoveSection: React.FC<RemoveSectionProps> = ({ value, onChange, testIdPr
 					{list.length}
 				</span>
 			</header>
-			<div className="grid grid-cols-[1fr_auto] gap-2">
+			<div className="grid grid-cols-[1fr_auto] gap-1.5 [&>input]:h-8 [&>input]:text-xs">
 				<Input
 					value={name}
 					onChange={(e) => setName(e.target.value)}
@@ -189,6 +191,8 @@ const RemoveSection: React.FC<RemoveSectionProps> = ({ value, onChange, testIdPr
 				/>
 				<Button
 					type="button"
+					variant="outline"
+					className="h-8 px-2 text-xs"
 					onClick={handleAdd}
 					disabled={name.trim().length === 0}
 					data-testid={`${testIdPrefix}-remove-add`}

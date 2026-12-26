@@ -9,6 +9,7 @@ import type { Rule } from '@/types/rules';
 // as rotas filhas via `<Outlet context={...} />`. Inclui só o que faz sentido
 // ser compartilhado entre rotas — não tudo que cada hook devolve.
 export interface AppOutletContext {
+	isDebugging: boolean;
 	// Selection (compartilhada com o PendingActionDock global)
 	selectedId: string | null;
 	selected: InterceptedResponse | null;

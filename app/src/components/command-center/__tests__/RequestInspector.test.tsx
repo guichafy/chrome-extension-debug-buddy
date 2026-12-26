@@ -36,7 +36,7 @@ describe('RequestInspector', () => {
 		expect(screen.getByText(/Selecione uma requisição/)).toBeInTheDocument();
 	});
 
-	test('renderiza header com método, URL truncada, status e duração', () => {
+	test('renderiza header com método, URL, status e duração', () => {
 		render(
 			<RequestInspector
 				request={baseRequest({ duration: 123 })}
@@ -49,6 +49,24 @@ describe('RequestInspector', () => {
 		expect(screen.getByText(/api.example.com/)).toBeInTheDocument();
 		expect(screen.getByText('200')).toBeInTheDocument();
 		expect(screen.getAllByText(/123/).length).toBeGreaterThan(0);
+	});
+
+	test('compara apenas medições de rede presentes, preservando o zero', () => {
+		render(
+			<RequestInspector
+				request={baseRequest({ networkTiming: { dnsMs: 0, ttfbMs: 125, transferSize: 0 } })}
+				requestId="r1"
+				rules={[]}
+				{...noopHandlers}
+			/>,
+		);
+		expect(screen.getByText('DNS')).toBeVisible();
+		expect(screen.getByText('0ms')).toBeVisible();
+		expect(screen.getByText('0 B')).toBeVisible();
+		expect(screen.getByText('TTFB')).toBeVisible();
+		expect(screen.getByText('125ms')).toBeVisible();
+		expect(screen.queryByText('TLS')).toBeNull();
+		expect(screen.queryByText('TCP')).toBeNull();
 	});
 
 	test('mostra captureError quando presente', () => {
@@ -199,6 +217,23 @@ describe('RequestInspector', () => {
 		const pre = document.querySelector('pre');
 		expect(pre?.textContent).toContain('"id"');
 		expect(pre?.textContent).toContain('42');
+	});
+
+	test('mantém a aba ao navegar entre respostas com e sem modificações', async () => {
+		const inspector = (id: string, request: InterceptedResponse) => (
+			<RequestInspector request={request} requestId={id} rules={[]} {...noopHandlers} />
+		);
+		const original = inspector('r1', baseRequest());
+		const modified = inspector('r2', baseRequest({ responseModified: { status: 503 } }));
+		const { rerender } = render(original);
+		await selectTab('Response');
+		rerender(modified);
+		expect(screen.getByRole('tab', { name: 'Response', selected: true })).toBeVisible();
+		await selectTab('Modificações');
+		rerender(original);
+		expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+		rerender(modified);
+		expect(screen.getByRole('tab', { name: 'Modificações', selected: true })).toBeVisible();
 	});
 
 	test('aba Response mostra comparação quando há regra mock ativa', async () => {

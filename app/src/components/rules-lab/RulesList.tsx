@@ -82,12 +82,18 @@ export function RulesList({
 	const showingTo = Math.min(rules.length, page * PAGE_SIZE + visible.length);
 	const showPagination = rules.length > PAGE_SIZE;
 
+	const getOrder = (id: string) => {
+		const order = orderById.get(id);
+		if (order === undefined) throw new Error(`Missing order for rule ${id}`);
+		return order;
+	};
+
 	const handleStageSelect = (value: StageFilter) => {
 		onStageFilterChange?.(value);
 	};
 
 	return (
-		<div className="flex flex-col">
+		<div className="@container/rules flex flex-col">
 			{canReorder && (
 				<div
 					className="flex items-center gap-1.5 border-b bg-muted/30 px-4 py-1.5 text-[11px] text-muted-foreground"
@@ -97,16 +103,19 @@ export function RulesList({
 					{t('list.reorderHint')}
 				</div>
 			)}
-			<Table data-testid="rules-table">
-				<TableHeader>
+			<Table
+				data-testid="rules-table"
+				className="table-fixed [&_td]:px-2 [&_th]:px-2 @max-[920px]/rules:[&_tr]:grid @max-[920px]/rules:[&_tr]:grid-cols-[44px_52px_1fr_1fr] @max-[920px]/rules:[&_tr]:items-center @max-[920px]/rules:[&_tr>*]:w-auto @max-[920px]/rules:[&_tr>*]:min-w-0 @max-[920px]/rules:[&_th]:content-center"
+			>
+				<TableHeader className="bg-muted">
 					<TableRow className="hover:bg-transparent">
-						<TableHead className="h-9 w-12 text-center text-[11px] font-medium uppercase tracking-wide">
+						<TableHead className="h-7 w-14 text-center text-xs font-medium">
 							{t('list.columns.order')}
 						</TableHead>
-						<TableHead className="h-9 w-16 text-[11px] font-medium uppercase tracking-wide">
+						<TableHead className="h-7 w-16 text-xs font-medium">
 							{t('list.columns.status')}
 						</TableHead>
-						<TableHead className="h-9 w-32 text-[11px] font-medium uppercase tracking-wide">
+						<TableHead className="h-7 w-28 text-xs font-medium">
 							<div className="flex items-center gap-1">
 								<span>{t('list.columns.stage')}</span>
 								<DropdownMenu>
@@ -165,19 +174,17 @@ export function RulesList({
 								</DropdownMenu>
 							</div>
 						</TableHead>
-						<TableHead className="h-9 w-32 text-[11px] font-medium uppercase tracking-wide">
-							{t('list.columns.type')}
-						</TableHead>
-						<TableHead className="h-9 text-[11px] font-medium uppercase tracking-wide">
+						<TableHead className="h-7 w-28 text-xs font-medium">{t('list.columns.type')}</TableHead>
+						<TableHead className="h-7 text-xs font-medium @max-[920px]/rules:sr-only">
 							{t('list.columns.matcher')}
 						</TableHead>
-						<TableHead className="h-9 text-[11px] font-medium uppercase tracking-wide">
+						<TableHead className="h-7 text-xs font-medium @max-[920px]/rules:sr-only">
 							{t('list.columns.action')}
 						</TableHead>
-						<TableHead className="hidden h-9 w-32 text-[11px] font-medium uppercase tracking-wide md:table-cell">
+						<TableHead className="hidden h-7 w-28 text-xs font-medium @[920px]/rules:table-cell">
 							{t('list.columns.updated')}
 						</TableHead>
-						<TableHead className="h-9 w-32 text-right text-[11px] font-medium uppercase tracking-wide">
+						<TableHead className="h-7 w-28 text-right text-xs font-medium @max-[920px]/rules:sr-only">
 							{t('list.columns.actions')}
 						</TableHead>
 					</TableRow>
@@ -187,7 +194,7 @@ export function RulesList({
 						<RuleTableRow
 							key={rule.id}
 							rule={rule}
-							order={orderById.get(rule.id) ?? 0}
+							order={getOrder(rule.id)}
 							isUnreachable={unreachableIds.has(rule.id)}
 							onEdit={onEdit}
 							onRemove={onRemove}

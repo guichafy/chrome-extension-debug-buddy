@@ -2,6 +2,12 @@
 // requests pausadas e o Dock de pendentes.
 const commandCenter = {
 	table: {
+		autoColumns: 'Ajustar à largura',
+		durationScale: 'As barras comparam a duração com a requisição mais lenta desta página.',
+		startHint:
+			'Selecione uma aba e inicie a análise. Navegue na aba selecionada para gerar tráfego.',
+		adjustFilters: 'Remova ou ajuste os filtros para ver mais requisições.',
+		waiting: 'Aguardando tráfego da aba selecionada.',
 		columns: {
 			tipo: 'Tipo',
 			timestamp: 'Horário',
@@ -79,6 +85,9 @@ const commandCenter = {
 		responseBreakpoint: 'Breakpoint res',
 	},
 	filterBar: {
+		quick: 'Filtros rápidos',
+		slow: '≥ {{seconds}} s',
+		combination: 'Filtros de campos diferentes se combinam com E. No mesmo campo, vale OU.',
 		addFilter: 'Adicionar filtro…',
 		placeholder: 'Filtrar por method:, status:, state: ou texto livre',
 		clear: 'Limpar',
@@ -130,6 +139,17 @@ const commandCenter = {
 		},
 	},
 	inspector: {
+		dns: 'DNS',
+		tcp: 'TCP',
+		tls: 'TLS',
+		ttfb: 'TTFB',
+		dockBelow: 'Posicionar inspetor abaixo',
+		dockRight: 'Posicionar inspetor à direita',
+		timing: 'Tempos de rede',
+		transferred: 'Transferência',
+		applied: 'Regras aplicadas',
+		summary: 'Resumo da requisição',
+		timingComparison: 'Comparação de tempos de rede',
 		empty: 'Selecione uma requisição na timeline para inspecionar.',
 		close: 'Fechar inspector',
 		awaitingDecision: 'Aguardando decisão',

@@ -23,13 +23,13 @@ const Chip: React.FC<{
 		aria-label={ariaLabel}
 		onClick={onClick}
 		className={cn(
-			'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors',
+			'inline-flex max-w-full items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs transition-colors',
 			pressed
-				? 'border-primary bg-primary text-primary-foreground'
+				? 'border-primary/50 bg-accent text-primary'
 				: 'border-input bg-background text-foreground hover:bg-accent',
 		)}
 	>
-		<span>{label}</span>
+		<span className="truncate">{label}</span>
 		<span
 			className={cn('text-[10px] tabular-nums', pressed ? 'opacity-80' : 'text-muted-foreground')}
 		>

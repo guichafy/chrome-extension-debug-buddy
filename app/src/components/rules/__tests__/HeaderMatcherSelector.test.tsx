@@ -18,6 +18,18 @@ describe('HeaderMatcherSelector', () => {
 		expect(screen.getByText('cache-control')).toBeInTheDocument();
 	});
 
+	test('mantém os headers da resposta quando a captura não inclui headers da requisição', () => {
+		render(
+			<HeaderMatcherSelector
+				headers={{ responseHeaders: baseHeaders.responseHeaders }}
+				matchers={[]}
+				onChange={vi.fn()}
+			/>,
+		);
+		expect(screen.getByText('content-type')).toBeInTheDocument();
+		expect(screen.getByText('cache-control')).toBeInTheDocument();
+	});
+
 	test('marca o checkbox quando matcher já existe nos matchers', () => {
 		const matchers: Matcher[] = [
 			{

@@ -138,12 +138,12 @@ export const SelectTabDialog: React.FC<SelectTabDialogProps> = ({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="flex max-h-[85vh] w-[90vw] max-w-4xl flex-col gap-0 overflow-hidden p-0">
-				<DialogHeader className="px-6 pb-4 pt-6">
+				<DialogHeader className="px-4 py-3">
 					<DialogTitle>{t('title')}</DialogTitle>
 					<DialogDescription>{t('description')}</DialogDescription>
 				</DialogHeader>
 
-				<div className="flex flex-col gap-3 border-y border-border bg-muted/30 px-6 py-4">
+				<div className="flex flex-col max-h-[32vh] shrink-0 gap-2 overflow-y-auto border-y border-border bg-muted/30 px-3 py-2">
 					<div className="flex items-center gap-3">
 						<TabSearchBar value={query} onChange={setQuery} inputRef={inputRef} />
 						{state === 'ready' && (
@@ -162,9 +162,9 @@ export const SelectTabDialog: React.FC<SelectTabDialogProps> = ({
 					)}
 				</div>
 
-				<div className="flex min-h-[260px] flex-1 flex-col overflow-hidden">{body}</div>
+				<div className="flex min-h-24 flex-1 flex-col overflow-hidden">{body}</div>
 
-				<div className="flex items-center justify-between border-t border-border bg-muted/30 px-6 py-3 text-[11px] text-muted-foreground">
+				<div className="flex flex-wrap items-center justify-between gap-1 border-t border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
 					<span className="flex gap-3">
 						<span>
 							<kbd className="rounded border border-border bg-background px-1 font-mono">↑</kbd>

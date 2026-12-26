@@ -18,7 +18,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -640,7 +639,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 	);
 
 	const renderActionStep = () => (
-		<div className="rounded-lg bg-muted p-4">
+		<div className="sm:rounded-lg sm:bg-muted sm:p-3">
 			<div className="mb-3 flex items-center gap-2 rounded-md border bg-background px-3 py-2">
 				<span
 					className={cn(
@@ -892,7 +891,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 		<>
 			<Dialog open={open} onOpenChange={handleOpenChange}>
 				<DialogContent
-					className="flex max-h-[95vh] w-[95vw] max-w-[1400px] flex-col overflow-hidden sm:max-w-[1400px]"
+					className="flex max-h-[95vh] w-[96vw] max-w-[1160px] flex-col gap-2 overflow-hidden p-3 sm:p-4"
 					onCloseAutoFocus={(e) => {
 						e.preventDefault();
 						restoreBodyPointerEvents();
@@ -931,7 +930,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 						<>
 							<nav
 								aria-label={t('steps.navAriaLabel')}
-								className="flex items-center justify-between gap-2 border-y py-3"
+								className="flex items-center justify-between gap-2 border-y py-1.5"
 								data-testid="rule-wizard-steps"
 							>
 								{STEPS.map((s, idx) => {
@@ -952,6 +951,7 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 													isCurrent && 'bg-primary/10 text-primary',
 												)}
 												data-testid={`rule-wizard-step-${s}`}
+												aria-label={t(`steps.${s}.label`)}
 												aria-current={isCurrent ? 'step' : undefined}
 											>
 												<span
@@ -981,11 +981,11 @@ const RuleEditor: React.FC<RuleEditorProps> = ({
 								})}
 							</nav>
 
-							<ScrollArea className="flex-1 overflow-y-auto pr-2">
+							<div className="min-h-0 flex-1 overflow-auto pr-1">
 								<div className="py-2">{renderStepContent()}</div>
-							</ScrollArea>
+							</div>
 
-							<DialogFooter className="mt-2 flex !flex-row items-center !justify-between gap-2 border-t pt-3">
+							<DialogFooter className="flex !flex-row flex-wrap items-center !justify-between gap-1 border-t pt-2 [&_button]:h-8 [&_button]:gap-1 [&_button]:px-2 [&_button]:text-xs">
 								<Button
 									type="button"
 									variant="ghost"

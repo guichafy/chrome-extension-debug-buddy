@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState } from 'react';
+import { buildFilterGroups, matchesFilterGroups } from '@/lib/filterMatching';
 import { RequestTimeline } from '@/components/command-center/RequestTimeline';
 import { sessionEventsToRequestsRecord } from '@/lib/session/sessionNetworkAdapter';
 import type { SessionEvent } from '@/lib/session/types';
@@ -31,6 +32,13 @@ export function ReplayRequestsTab({ events, cutoffTimestamp }: Props) {
 		[events, cutoffTimestamp],
 	);
 
+	const filteredRequests = useMemo(() => {
+		if (filters.length === 0) return requests;
+		const groups = buildFilterGroups(filters);
+		return Object.fromEntries(
+			Object.entries(requests).filter(([, request]) => matchesFilterGroups(request, groups)),
+		);
+	}, [requests, filters]);
 	const selectedRequest = selectedId ? (requests[selectedId] ?? null) : null;
 	// Sheet aberto sempre que há request selecionado e ele ainda existe na fatia
 	// atual (o playhead pode recuar e remover o request da janela).
@@ -53,7 +61,7 @@ export function ReplayRequestsTab({ events, cutoffTimestamp }: Props) {
 	return (
 		<>
 			<RequestTimeline
-				requests={requests}
+				requests={filteredRequests}
 				selectedId={selectedId}
 				onSelect={setSelectedId}
 				filters={filters}

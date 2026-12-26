@@ -31,7 +31,7 @@ export function PendingActionDock({
 	if (pendingCount === 0) return null;
 
 	// O dock sempre opera sobre uma única request — a selecionada (se houver)
-	// ou a primeira da fila (resolução em CommandCenter). As ações usam labels
+	// ou a primeira da fila (resolução no Layout). As ações usam labels
 	// fixos e o indicador "i / N" só aparece quando há pausada selecionada,
 	// para deixar claro qual posição o usuário está olhando dentro da fila.
 	const positionLabel =
@@ -42,20 +42,15 @@ export function PendingActionDock({
 
 	return (
 		<section
-			className={cn(
-				// w-80 cap; em viewports estreitos (side panel redimensionado, mobile)
-				// encolhe respeitando as margens externas para não overflow do viewport.
-				'fixed bottom-6 right-6 z-50 w-[min(20rem,calc(100vw-3rem))] rounded-lg border border-warning/40 bg-card/95 p-4 shadow-lg backdrop-blur',
-				'animate-in fade-in-0 slide-in-from-bottom-4',
-			)}
+			className="flex shrink-0 flex-col gap-1 border-t border-warning/50 bg-card px-2 py-1.5 text-xs lg:flex-row lg:items-center lg:gap-3"
 			aria-label={t('dock.ariaLabel')}
 			data-testid="pending-action-dock"
 		>
-			<div className="mb-2 flex items-center justify-between gap-2">
+			<div className="flex min-w-0 flex-1 items-center gap-2">
 				<div className="flex items-center gap-2">
-					<LucideIcon name="hourglass" className="h-4 w-4 animate-pulse text-warning" />
+					<LucideIcon name="hourglass" className="h-4 w-4 shrink-0 text-warning" />
 					<span
-						className="text-sm font-semibold text-foreground"
+						className="whitespace-nowrap font-semibold text-warning"
 						data-testid="pending-action-dock-counter"
 					>
 						{counterLabel}
@@ -63,7 +58,7 @@ export function PendingActionDock({
 				</div>
 				{positionLabel && (
 					<span
-						className="font-mono text-xs text-muted-foreground"
+						className="shrink-0 font-mono text-xs text-muted-foreground"
 						data-testid="pending-action-dock-position"
 						aria-live="polite"
 						aria-atomic="true"
@@ -71,23 +66,24 @@ export function PendingActionDock({
 						{positionLabel}
 					</span>
 				)}
+				<div
+					className="min-w-0 truncate font-mono text-xs text-muted-foreground"
+					title={nextPendingUrl ?? undefined}
+					data-testid="pending-action-dock-next-url"
+				>
+					{nextPendingUrl ?? '—'}
+				</div>
 			</div>
-			<div
-				className="mb-3 truncate text-xs text-muted-foreground"
-				title={nextPendingUrl ?? undefined}
-				data-testid="pending-action-dock-next-url"
-			>
-				{nextPendingUrl ?? '—'}
-			</div>
-			<div className="mb-3 flex flex-col gap-2">
+			<div className="flex flex-wrap items-center gap-1 [&>button]:h-7 [&>button]:gap-1 [&>button]:px-2 [&>button]:text-xs">
 				<Button
 					type="button"
 					size="sm"
 					onClick={onApproveNext}
-					className="bg-warning text-warning-foreground hover:bg-warning/85"
+					variant="secondary"
+					className="border border-warning/50 text-warning"
 					data-testid="pending-action-dock-approve-next"
 				>
-					<LucideIcon name="arrow-right" className="mr-1 h-4 w-4" />
+					<LucideIcon name="arrow-right" className="size-3.5" />
 					{t('dock.approve')}
 				</Button>
 				<Button
@@ -95,10 +91,9 @@ export function PendingActionDock({
 					size="sm"
 					variant="outline"
 					onClick={onEditNext}
-					className="border-warning/40 hover:bg-warning/15"
 					data-testid="pending-action-dock-edit-next"
 				>
-					<LucideIcon name="file-edit" className="mr-1 h-4 w-4" />
+					<LucideIcon name="file-edit" className="size-3.5" />
 					{t('dock.edit')}
 				</Button>
 				<Button
@@ -106,36 +101,32 @@ export function PendingActionDock({
 					size="sm"
 					variant="outline"
 					onClick={onCreateMockNext}
-					className="border-warning/40 hover:bg-warning/15"
 					data-testid="pending-action-dock-create-mock-next"
 				>
-					<LucideIcon name="copy" className="mr-1 h-4 w-4" />
+					<LucideIcon name="copy" className="size-3.5" />
 					{t('dock.createMock')}
 				</Button>
-				<div className="grid grid-cols-2 gap-2">
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						onClick={onViewPending}
-						className="border-warning/40 hover:bg-warning/15"
-						data-testid="pending-action-dock-view-pending"
-					>
-						{t('dock.viewPending')}
-					</Button>
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						onClick={onIgnoreAll}
-						className="border-warning/40 hover:bg-warning/15"
-						data-testid="pending-action-dock-ignore-all"
-					>
-						{t('dock.ignoreAll')}
-					</Button>
-				</div>
+
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					onClick={onViewPending}
+					data-testid="pending-action-dock-view-pending"
+				>
+					{t('dock.viewPending')}
+				</Button>
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					onClick={onIgnoreAll}
+					data-testid="pending-action-dock-ignore-all"
+				>
+					{t('dock.ignoreAll')}
+				</Button>
 			</div>
-			<div className="grid grid-cols-2 gap-2 text-xs">
+			<div className="hidden gap-3 border-l pl-3 text-xs min-[1400px]:flex">
 				<HotkeyRow keyName="A" label={t('dock.hotkeys.approve')} disabled={false} />
 				<HotkeyRow keyName="I" label={t('dock.hotkeys.ignore')} disabled={false} />
 				<HotkeyRow keyName="J" label={t('dock.hotkeys.next')} disabled={navDisabled} />
@@ -156,10 +147,7 @@ function HotkeyRow({
 }) {
 	return (
 		<div
-			className={cn(
-				'flex items-center justify-between rounded-md border bg-background/40 px-2 py-1.5',
-				disabled && 'opacity-40',
-			)}
+			className={cn('flex items-center gap-1.5 text-muted-foreground', disabled && 'opacity-40')}
 		>
 			<span className="text-foreground/90">{label}</span>
 			<Kbd>{keyName}</Kbd>

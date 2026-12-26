@@ -31,6 +31,10 @@ const layout = {
 		liveInsightsDescription: 'Detecções de stack e recomendações em tempo real para a aba alvo.',
 	},
 	metrics: {
+		active: 'Análise ativa',
+		inactive: 'Análise parada',
+		ttfb: 'TTFB médio {{value}} ms',
+		failed: 'Falhas (HTTP ou captura) · {{total}}',
 		noRequestsYet: 'Sem requests ainda',
 		requests_one: '{{count}} requests',
 		requests_many: '{{count}} requests',

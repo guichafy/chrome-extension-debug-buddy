@@ -3,6 +3,11 @@ import type source from '../pt-BR/commandCenter';
 
 const commandCenter: Translation<typeof source> = {
 	table: {
+		autoColumns: 'Fit to width',
+		durationScale: 'Bars compare duration with the slowest request on this page.',
+		startHint: 'Select a tab and start analysis. Browse the selected tab to generate traffic.',
+		adjustFilters: 'Remove or adjust filters to see more requests.',
+		waiting: 'Waiting for traffic from the selected tab.',
 		columns: {
 			tipo: 'Type',
 			timestamp: 'Time',
@@ -79,6 +84,9 @@ const commandCenter: Translation<typeof source> = {
 		responseBreakpoint: 'Breakpoint res',
 	},
 	filterBar: {
+		quick: 'Quick filters',
+		slow: '≥ {{seconds}} s',
+		combination: 'Different fields use AND. Filters on the same field use OR.',
 		addFilter: 'Add filter…',
 		placeholder: 'Filter by method:, status:, state: or free text',
 		clear: 'Clear',
@@ -129,6 +137,17 @@ const commandCenter: Translation<typeof source> = {
 		},
 	},
 	inspector: {
+		dns: 'DNS',
+		tcp: 'TCP',
+		tls: 'TLS',
+		ttfb: 'TTFB',
+		dockBelow: 'Dock inspector below',
+		dockRight: 'Dock inspector on the right',
+		timing: 'Network timing',
+		transferred: 'Transferred',
+		applied: 'Applied rules',
+		summary: 'Request summary',
+		timingComparison: 'Network timing comparison',
 		empty: 'Select a request in the timeline to inspect it.',
 		close: 'Close inspector',
 		awaitingDecision: 'Awaiting decision',

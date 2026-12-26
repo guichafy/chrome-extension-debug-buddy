@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useMemo, useState } from 'react';
 import type { InterceptedResponse } from '@/types/intercepted';
 import type { Filter } from '@/types/filters';
@@ -17,6 +18,7 @@ interface RequestTimelineProps {
 	 * read-only (ex.: Replay viewer) onde clear não faz sentido.
 	 */
 	onClearHistory?: () => void;
+	isDebugging?: boolean;
 }
 
 export function RequestTimeline({
@@ -26,13 +28,20 @@ export function RequestTimeline({
 	filters,
 	onFiltersChange,
 	onClearHistory,
+	isDebugging,
 }: RequestTimelineProps) {
+	const { t } = useTranslation('commandCenter');
 	const [buildRows] = useState(createRequestRowsCache);
 	const { rows, pendingRowIds } = useMemo(() => buildRows(requests), [requests, buildRows]);
 
 	return (
 		<DataTable
 			columns={columns}
+			emptyHint={
+				filters.length > 0
+					? t('table.adjustFilters')
+					: t(isDebugging ? 'table.waiting' : 'table.startHint')
+			}
 			data={rows}
 			selectedRowId={selectedId ?? undefined}
 			onSelect={onSelect}

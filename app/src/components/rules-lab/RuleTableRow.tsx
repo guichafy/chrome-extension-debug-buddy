@@ -1,7 +1,7 @@
 import type { DragEvent, KeyboardEvent } from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Badge } from '@/components/ui/badge';
+
 import { Button } from '@/components/ui/button';
 import { LucideIcon } from '@/components/ui/lucide-icon';
 import { Switch } from '@/components/ui/switch';
@@ -141,7 +141,7 @@ export function RuleTableRow({
 		<TableRow
 			className={cn(
 				'group transition-opacity',
-				!rule.enabled && 'opacity-50',
+				!rule.enabled && 'opacity-50 hover:opacity-100 focus-within:opacity-100',
 				isUnreachable && rule.enabled && 'bg-warning/5',
 				isDragging && 'opacity-30',
 				dropPosition === 'before' && 'border-t-2 border-t-primary',
@@ -158,7 +158,7 @@ export function RuleTableRow({
 			onKeyDown={canReorder ? handleKeyDown : undefined}
 			tabIndex={canReorder ? 0 : -1}
 		>
-			<TableCell className="w-12 py-2 text-center font-mono text-xs text-muted-foreground">
+			<TableCell className="w-12 py-1 text-center font-mono text-xs text-muted-foreground">
 				<div className="flex items-center justify-center gap-1">
 					{canReorder && (
 						<span
@@ -172,29 +172,24 @@ export function RuleTableRow({
 					<span>{order}</span>
 				</div>
 			</TableCell>
-			<TableCell className="w-16 py-2">
+			<TableCell className="w-16 py-1">
 				<Switch
+					className="h-4 w-7 data-[state=checked]:bg-primary/70 [&>span]:size-3 [&>span]:data-[state=checked]:translate-x-3"
 					checked={rule.enabled}
 					onCheckedChange={() => onToggle(rule.id)}
 					aria-label={rule.enabled ? t('row.pause') : t('row.activate')}
 					data-testid={`rule-toggle-${rule.id}`}
 				/>
 			</TableCell>
-			<TableCell className="w-32 py-2">
+			<TableCell className="w-32 py-1">
 				<div className="flex items-center gap-1.5">
-					<Badge
-						variant="outline"
-						className={cn(
-							'gap-1.5 border px-2 py-0.5 text-[11px] font-medium',
-							stageVisuals.bgClass,
-							stageVisuals.textClass,
-							stageVisuals.borderClass,
-						)}
+					<span
+						className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
 						data-testid={`rule-stage-badge-${rule.id}`}
 					>
 						<LucideIcon name={stageVisuals.iconName} className="h-3 w-3" />
 						{stageVisuals.label}
-					</Badge>
+					</span>
 					{isUnreachable && (
 						<TooltipProvider delayDuration={200}>
 							<Tooltip>
@@ -216,39 +211,41 @@ export function RuleTableRow({
 					)}
 				</div>
 			</TableCell>
-			<TableCell className="w-32 py-2">
-				<Badge
-					variant="outline"
-					className={cn(
-						'gap-1.5 border px-2 py-0.5 text-[11px] font-medium',
-						visuals.bgClass,
-						visuals.textClass,
-						visuals.borderClass,
-					)}
+			<TableCell className="w-32 py-1">
+				<span
+					className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
 					data-testid={`rule-type-badge-${rule.id}`}
 				>
 					<LucideIcon name={visuals.iconName} className="h-3 w-3" />
 					{visuals.label}
-				</Badge>
+				</span>
 			</TableCell>
-			<TableCell className="py-2">
+			<TableCell className="py-1 @max-[920px]/rules:col-span-3">
 				<div className="flex flex-col gap-0.5 min-w-0">
-					<span className="truncate text-sm font-medium">{rule.name}</span>
-					<code className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground/80">
+					<span title={rule.name} className="truncate text-xs font-medium">
+						{rule.name}
+					</span>
+					<code
+						title={matchSummary}
+						className="truncate font-mono text-[11px] text-muted-foreground"
+					>
 						{matchSummary}
 					</code>
 				</div>
 			</TableCell>
-			<TableCell className="py-2">
-				<code className="inline-block max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground/80">
+			<TableCell className="py-1 @max-[920px]/rules:col-span-full @max-[920px]/rules:row-start-3">
+				<code
+					title={thenSummary}
+					className="block truncate font-mono text-[11px] text-foreground/80"
+				>
 					{thenSummary}
 				</code>
 			</TableCell>
-			<TableCell className="hidden w-32 py-2 text-[11px] text-muted-foreground md:table-cell">
+			<TableCell className="hidden w-32 py-1 text-[11px] text-muted-foreground @[920px]/rules:table-cell">
 				{updatedAt}
 			</TableCell>
-			<TableCell className="w-32 py-2 text-right">
-				<div className="flex items-center justify-end gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+			<TableCell className="w-32 py-1 text-right @max-[920px]/rules:justify-self-end">
+				<div className="flex items-center justify-end gap-0.5 opacity-65 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
 					<Button
 						variant="ghost"
 						size="icon"
@@ -270,7 +267,7 @@ export function RuleTableRow({
 					<Button
 						variant="ghost"
 						size="icon"
-						className="h-7 w-7 text-destructive hover:text-destructive"
+						className="size-7 hover:text-destructive"
 						onClick={() => onRemove(rule.id)}
 						aria-label={t('row.delete')}
 					>

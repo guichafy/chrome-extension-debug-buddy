@@ -1,3 +1,5 @@
+import { PanelBottom, PanelRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useTranslation } from 'react-i18next';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -39,6 +41,7 @@ const CommandCenter: React.FC = () => {
 	const [searchParams, setSearchParams] = useSearchParams();
 
 	const {
+		isDebugging,
 		filteredRequests,
 		filters,
 		setFilters,
@@ -56,6 +59,8 @@ const CommandCenter: React.FC = () => {
 
 	const { addRule } = useRules();
 
+	const [dockBelow, setDockBelow] = useState(false);
+	const dockLabel = t(dockBelow ? 'inspector.dockRight' : 'inspector.dockBelow');
 	const [clearDialogOpen, setClearDialogOpen] = useState(false);
 	const [recentRuleId, setRecentRuleId] = useState<string | null>(null);
 	const [createRuleError, setCreateRuleError] = useState<string | null>(null);
@@ -208,7 +213,7 @@ const CommandCenter: React.FC = () => {
 		() =>
 			createRuleTarget
 				? {
-						requestHeaders: createRuleTarget.request?.headers ?? {},
+						requestHeaders: createRuleTarget.request?.headers,
 						responseHeaders: createRuleTarget.response?.headers ?? createRuleTarget.headers,
 					}
 				: undefined,
@@ -224,38 +229,64 @@ const CommandCenter: React.FC = () => {
 	}, [createRuleTarget]);
 
 	return (
-		<div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden lg:flex-row">
-			<section
+		<div className="@container/center h-full min-w-0">
+			<div
 				className={cn(
-					'flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden p-4',
-					selected ? 'lg:w-[28%] lg:min-w-[320px] lg:flex-shrink-0' : 'flex-1',
+					'flex h-full min-h-0 flex-col overflow-hidden',
+					!dockBelow && '@[940px]/center:flex-row',
 				)}
 			>
-				<RequestTimeline
-					requests={filteredRequests}
-					selectedId={selectedId}
-					onSelect={select}
-					filters={filters}
-					onFiltersChange={setFilters}
-					onClearHistory={() => setClearDialogOpen(true)}
-				/>
-			</section>
-
-			{selected && selectedId && (
-				<section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t lg:border-l lg:border-t-0">
-					<RequestInspector
-						request={{
-							...selected,
-							generatedRuleId: recentRuleId ?? selected.generatedRuleId,
-						}}
-						requestId={selectedId}
-						onCreateRule={handleCreateRule}
-						onOpenInRulesLab={(ruleId) => navigate(`/rules-lab?rule=${ruleId}`)}
-						onClose={clear}
-						rules={rules}
+				<section
+					className={cn(
+						'min-h-0 min-w-0 overflow-hidden',
+						selected ? 'basis-[43%] shrink-0' : 'flex-1',
+						selected && !dockBelow && '@[940px]/center:basis-[55%]',
+					)}
+				>
+					<RequestTimeline
+						requests={filteredRequests}
+						isDebugging={isDebugging}
+						selectedId={selectedId}
+						onSelect={select}
+						filters={filters}
+						onFiltersChange={setFilters}
+						onClearHistory={() => setClearDialogOpen(true)}
 					/>
 				</section>
-			)}
+
+				{selected && selectedId && (
+					<section
+						className={cn(
+							'min-h-0 min-w-0 flex-1 overflow-auto border-t',
+							!dockBelow && '@[940px]/center:border-l @[940px]/center:border-t-0',
+						)}
+					>
+						<RequestInspector
+							dockControl={
+								<Button
+									variant="ghost"
+									size="icon"
+									className="hidden size-6 text-muted-foreground @[940px]/center:inline-flex"
+									onClick={() => setDockBelow((current) => !current)}
+									aria-label={dockLabel}
+									title={dockLabel}
+								>
+									{dockBelow ? <PanelRight /> : <PanelBottom />}
+								</Button>
+							}
+							request={{
+								...selected,
+								generatedRuleId: recentRuleId ?? selected.generatedRuleId,
+							}}
+							requestId={selectedId}
+							onCreateRule={handleCreateRule}
+							onOpenInRulesLab={(ruleId) => navigate(`/rules-lab?rule=${ruleId}`)}
+							onClose={clear}
+							rules={rules}
+						/>
+					</section>
+				)}
+			</div>
 
 			{createRuleTarget && createRuleTargetId && createRuleType && draftResult?.ok && (
 				<RuleEditor
@@ -324,7 +355,10 @@ const CommandCenter: React.FC = () => {
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
-						<AlertDialogAction onClick={handleClearHistory} className="bg-red-500 hover:bg-red-600">
+						<AlertDialogAction
+							onClick={handleClearHistory}
+							className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+						>
 							{t('page.clearHistoryConfirm')}
 						</AlertDialogAction>
 					</AlertDialogFooter>

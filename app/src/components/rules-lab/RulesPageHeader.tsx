@@ -26,13 +26,13 @@ export function RulesPageHeader({
 }: RulesPageHeaderProps) {
 	const { t } = useTranslation('rulesLab');
 	return (
-		<div className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-4">
+		<div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-2">
 			<div>
-				<h2 className="text-lg font-semibold leading-tight">{t('header.title')}</h2>
+				<h2 className="text-sm font-semibold leading-tight">{t('header.title')}</h2>
 				<p className="text-xs text-muted-foreground">{subtitle}</p>
 			</div>
 			<div className="flex items-center gap-2">
-				<Button onClick={onCreate} className="gap-1.5">
+				<Button variant="outline" onClick={onCreate} className="h-7 gap-1.5 px-2 text-xs">
 					<LucideIcon name="plus" className="h-4 w-4" />
 					{t('header.newRule')}
 				</Button>
@@ -41,7 +41,7 @@ export function RulesPageHeader({
 						<Button
 							variant="outline"
 							size="icon"
-							className="h-9 w-9"
+							className="size-7"
 							aria-label={t('header.moreActions')}
 						>
 							<LucideIcon name="more-horizontal" className="h-4 w-4" />

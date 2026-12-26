@@ -7,18 +7,18 @@ export function SessionsPage() {
 	const { t } = useTranslation('sessions');
 	const { sessions, refresh, deleteSession } = useSessions();
 	return (
-		<div className="flex flex-col gap-4 p-4">
-			<div className="flex items-baseline justify-between">
-				<h1 className="font-semibold text-xl">{t('page.title')}</h1>
+		<div className="flex flex-col">
+			<div className="flex flex-wrap items-center justify-between gap-1 border-b bg-card px-3 py-2 [&_button]:h-7 [&_button]:text-xs">
+				<h1 className="font-semibold text-sm">{t('page.title')}</h1>
 				<div className="flex items-center gap-3">
-					<span className="text-muted-foreground text-sm">
+					<span className="text-muted-foreground text-xs">
 						{t('page.retention', { saved: sessions.length, limit: 10 })}
 					</span>
 					<ImportButton onImported={() => void refresh()} />
 				</div>
 			</div>
 			{sessions.length === 0 ? (
-				<p className="text-muted-foreground text-sm">{t('page.empty')}</p>
+				<p className="px-3 py-12 text-center text-muted-foreground text-xs">{t('page.empty')}</p>
 			) : (
 				<div className="flex flex-col">
 					{sessions.map((s) => (
