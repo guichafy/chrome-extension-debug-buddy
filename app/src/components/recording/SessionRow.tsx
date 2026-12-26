@@ -91,6 +91,7 @@ export function SessionRow({ session, onDelete }: Props) {
 				open={exportOpen}
 				onOpenChange={setExportOpen}
 				onConfirm={() => void onConfirmExport()}
+				captureRedaction={session.captureRedaction}
 			/>
 		</div>
 	);

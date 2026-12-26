@@ -45,6 +45,22 @@ export async function setPrivacyConfig(config: RedactionConfig): Promise<void> {
 	await chrome.storage.local.set({ [STORAGE_KEY]: config });
 }
 
+// A retenção não interfere no que é gravado.
+export function sameCaptureRedaction(a: RedactionConfig, b: RedactionConfig): boolean {
+	const relevant = ({
+		autoPurgeEnabled: _enabled,
+		autoPurgeRetentionDays: _days,
+		...capture
+	}: RedactionConfig) => JSON.stringify(Object.entries(capture).sort());
+	return relevant(a) === relevant(b);
+}
+
+/** Quantidade de padrões de uma lista, inclusive das resumidas por `toRedactionApplied`. */
+export function countRegexes(list: string[]): number {
+	const summary = list.length === 1 ? list[0].match(/^<(\d+) regex\(es\)>$/) : null;
+	return summary ? Number(summary[1]) : list.length;
+}
+
 export function toRedactionApplied(config: RedactionConfig): RedactionConfig {
 	return {
 		...config,

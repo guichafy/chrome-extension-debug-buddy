@@ -46,12 +46,13 @@ const sessions = {
 		title: 'Exportar sessão — leia antes',
 		description:
 			'Este arquivo contém TUDO que foi gravado: requisições e respostas da rede (incluindo<strong> Authorization headers e cookies</strong> quando não mascarados), todas as mensagens de console (incluindo qualquer <strong>senha, token ou número de cartão</strong> que tenha sido logado em <code>console.log</code>), e o estado da aplicação. Revise antes de anexar em qualquer lugar público (Jira, Slack, e-mail).',
-		maskingHeading: 'Mascaramento que será aplicado neste export:',
-		loadError: 'Erro ao carregar configuração: {{error}}',
-		loadErrorFallback: 'falha ao ler privacyConfig',
-		loading: 'Carregando…',
+		maskingHeading: 'Mascaramento aplicado durante a gravação:',
+		maskingUnknown:
+			'Esta sessão não registra qual mascaramento estava ativo durante a gravação. Trate o conteúdo como não mascarado.',
+		periodStart: 'No início da gravação',
+		periodChange: 'Depois da mudança {{index}}',
 		maskingDisabled:
-			'<strong>Atenção:</strong> mascaramento está <strong>desabilitado</strong> em Configurações > Privacidade. Nada será redigido neste arquivo.',
+			'<strong>Atenção:</strong> o mascaramento estava <strong>desabilitado</strong>. O que foi capturado assim está no arquivo sem redação.',
 		headers: 'Headers redigidos: <strong>{{keys}} chaves + {{regex}} regex</strong>',
 		body: 'Body — regex aplicadas: <strong>{{total}}</strong>',
 		console: 'Console: <strong>{{state}}</strong>',
@@ -63,7 +64,8 @@ const sessions = {
 		truncatePaths: 'Truncar paths em stacks: <strong>{{state}}</strong>',
 		yes: 'sim',
 		no: 'não',
-		editHint: 'Edite essas regras em <strong>Configurações > Privacidade</strong>.',
+		editHint:
+			'Mudanças em <strong>Configurações > Privacidade</strong> valem só para o que for capturado depois; não alteram este arquivo.',
 		confirm: 'Entendi, exportar',
 	},
 };

@@ -55,6 +55,14 @@ describe('parseDbsession', () => {
 		await expect(parseDbsession(buf)).rejects.toThrow(/schemaVersion inesperada/);
 	});
 
+	it.each(['sim', [null], [{ enabled: true }]])(
+		'rejeita registro de redação malformado: %j',
+		async (captureRedaction) => {
+			const buf = await buildBufferWithRawSession({ ...baseSession(), captureRedaction });
+			await expect(parseDbsession(buf)).rejects.toThrow(/captureRedaction inválido/);
+		},
+	);
+
 	it('rejeita session.json com id ausente', async () => {
 		const buf = await buildBufferWithRawSession({
 			schemaVersion: 1,

@@ -221,5 +221,12 @@ export interface Session {
 	rrwebEvents?: RrwebEvent[];
 	recommendations?: Recommendation[];
 	telemetry?: SessionTelemetry;
-	redactionApplied?: RedactionConfig; // NOVO em Phase 6 — opcional
+	/**
+	 * Configurações de privacidade em vigor enquanto a sessão era gravada, na
+	 * ordem: a do início e uma por mudança. Resumidas por `toRedactionApplied`.
+	 * Ausente em sessões de versões anteriores.
+	 */
+	captureRedaction?: RedactionConfig[];
+	/** @deprecated Era lida ao encerrar e podia não ser a que valeu na captura. */
+	redactionApplied?: RedactionConfig;
 }

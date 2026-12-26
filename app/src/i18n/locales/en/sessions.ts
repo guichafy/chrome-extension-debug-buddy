@@ -47,12 +47,13 @@ const sessions: Translation<typeof source> = {
 		title: 'Export session — read first',
 		description:
 			'This file contains EVERYTHING that was recorded: network requests and responses (including<strong> Authorization headers and cookies</strong> when not masked), every console message (including any <strong>password, token or card number</strong> that was logged with <code>console.log</code>), and the application state. Review it before attaching it anywhere public (Jira, Slack, email).',
-		maskingHeading: 'Masking that will be applied to this export:',
-		loadError: 'Error loading settings: {{error}}',
-		loadErrorFallback: 'failed to read privacyConfig',
-		loading: 'Loading…',
+		maskingHeading: 'Masking applied during the recording:',
+		maskingUnknown:
+			'This session does not record which masking was active during the recording. Treat its content as unmasked.',
+		periodStart: 'At the start of the recording',
+		periodChange: 'After change {{index}}',
 		maskingDisabled:
-			'<strong>Warning:</strong> masking is <strong>disabled</strong> in Settings > Privacy. Nothing will be redacted in this file.',
+			'<strong>Warning:</strong> masking was <strong>disabled</strong>. Whatever was captured this way is in the file unredacted.',
 		headers: 'Redacted headers: <strong>{{keys}} keys + {{regex}} regex</strong>',
 		body: 'Body — regex applied: <strong>{{total}}</strong>',
 		console: 'Console: <strong>{{state}}</strong>',
@@ -64,7 +65,8 @@ const sessions: Translation<typeof source> = {
 		truncatePaths: 'Truncate paths in stack traces: <strong>{{state}}</strong>',
 		yes: 'yes',
 		no: 'no',
-		editHint: 'Edit these rules in <strong>Settings > Privacy</strong>.',
+		editHint:
+			'Changes in <strong>Settings > Privacy</strong> only affect what is captured afterwards; they do not alter this file.',
 		confirm: 'Got it, export',
 	},
 };

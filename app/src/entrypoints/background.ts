@@ -15,7 +15,11 @@ import { describeException, toArgPreview } from '@/lib/session/consoleArgs';
 import { sessionStore } from '@/lib/session/storage';
 import { purgeOldSessions } from '@/lib/session/privacy/autoPurge';
 import { redactBody } from '@/lib/session/privacy/bodyRedactor';
-import { getPrivacyConfig, setPrivacyConfig } from '@/lib/session/privacy/config';
+import {
+	getPrivacyConfig,
+	sameCaptureRedaction,
+	setPrivacyConfig,
+} from '@/lib/session/privacy/config';
 import { redactConsoleArgs } from '@/lib/session/privacy/consoleRedactor';
 import { redactHeaders } from '@/lib/session/privacy/headerRedactor';
 import { truncatePath } from '@/lib/session/privacy/pathTruncator';
@@ -2019,6 +2023,36 @@ const handleGetPrivacyConfig: ActionHandler = (message, sender, sendResponse) =>
 	})(message, sender, sendResponse);
 };
 
+// Rede e console leem a config a cada evento; o rrweb recebe a máscara ao iniciar.
+// Reiniciá-lo faz a nova máscara valer já, como a sessão passa a registrar.
+async function applyRedactionChangeToRecording(
+	previous: RedactionConfig | null,
+	current: RedactionConfig,
+): Promise<void> {
+	if (attachedTabId === null) return;
+	const tabId = attachedTabId;
+	const session = await recorder.getActiveByTab(tabId);
+	if (!session) return;
+	if (
+		previous?.rrwebMaskAllInputs !== current.rrwebMaskAllInputs ||
+		previous.rrwebMaskTextSelector !== current.rrwebMaskTextSelector
+	) {
+		try {
+			await chrome.tabs.sendMessage(tabId, { action: '__rrweb_stop' });
+			await chrome.tabs.sendMessage(tabId, {
+				action: '__rrweb_start',
+				sessionId: session.id,
+				recordCanvas: session.metadata.canvasCaptureEnabled,
+				maskTextSelector: current.rrwebMaskTextSelector,
+				maskAllInputs: current.rrwebMaskAllInputs,
+			});
+		} catch (err) {
+			console.warn('[privacy] reinício do rrweb com a nova máscara falhou:', err);
+		}
+	}
+	await recorder.addRedactionChange(session.id, current);
+}
+
 const handleSetPrivacyConfig: ActionHandler = (message, sender, sendResponse) => {
 	return runAsyncHandler(async (msg) => {
 		const config = requireField(
@@ -2027,8 +2061,12 @@ const handleSetPrivacyConfig: ActionHandler = (message, sender, sendResponse) =>
 			(v): v is RedactionConfig => v != null && typeof v === 'object',
 			'config ausente',
 		);
+		const previous = livePrivacyConfig;
 		await setPrivacyConfig(config);
 		await reloadPrivacyConfig();
+		if (livePrivacyConfig && !(previous && sameCaptureRedaction(previous, livePrivacyConfig))) {
+			await applyRedactionChangeToRecording(previous, livePrivacyConfig);
+		}
 		return { ok: true };
 	})(message, sender, sendResponse);
 };
