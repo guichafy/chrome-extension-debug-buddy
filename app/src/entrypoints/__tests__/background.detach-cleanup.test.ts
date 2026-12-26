@@ -120,11 +120,18 @@ beforeEach(async () => {
 	vi.resetModules();
 });
 
+async function loadDebugLifecycle() {
+	await import('../background');
+	const lifecycle = await import('../debugLifecycle');
+	const state = await import('../backgroundState');
+	return { ...lifecycle, requestStageEffects: state.requestStageEffects };
+}
+
 describe('ciclo de vida da interceptação — cleanup e detach externo', () => {
 	test('stopDebugging libera pendingInterceptions, encerra gravação e remove listener', async () => {
 		seedRules([breakpointRule('/api/echo')]);
-		const { _testStartDebugging, _testStopDebugging } = await import('../background');
-		await _testStartDebugging(123);
+		const { startDebugging, stopDebugging } = await loadDebugLifecycle();
+		await startDebugging(123);
 		expect(stubs.debuggerOnEvent.listenerCount()).toBe(1);
 
 		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Fetch.requestPaused', pausedParams());
@@ -132,7 +139,7 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 
 		expect(await recorder.getActiveByTab(123)).not.toBeNull();
 
-		await _testStopDebugging();
+		await stopDebugging();
 
 		const continueCalls = callsFor('Fetch.continueRequest');
 		expect(
@@ -151,8 +158,8 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 
 	test('detach externo limpa pendings, timers, listener e encerra sessão de gravação', async () => {
 		seedRules([breakpointRule('/api/echo')]);
-		const { _testStartDebugging, _testStopDebugging } = await import('../background');
-		await _testStartDebugging(123);
+		const { startDebugging, stopDebugging } = await loadDebugLifecycle();
+		await startDebugging(123);
 
 		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Fetch.requestPaused', pausedParams());
 		await waitUntil(() => Object.keys(getPendingInterceptions()).includes('fetch-1'));
@@ -173,14 +180,14 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 		expect(await sessionStore.findActiveByTab(123)).toBeNull();
 		// stopDebugging depois do detach externo é no-op idempotente e não
 		// ressuscita estado nem tenta continuar requests já retomadas pelo Chrome.
-		await expect(_testStopDebugging()).resolves.toBe(true);
+		await expect(stopDebugging()).resolves.toBe(true);
 		expect(getDebuggingStatus()).toBe(false);
 		expect(stubs.sendCommand.mock.calls.filter((call) => call[1] === 'Fetch.disable')).toHaveLength(
 			0,
 		);
 
 		// Novo start após detach externo funciona e registra exatamente 1 listener.
-		await _testStartDebugging(123);
+		await startDebugging(123);
 		expect(stubs.debuggerOnEvent.listenerCount()).toBe(1);
 		expect(stubs.attach).toHaveBeenCalledTimes(2);
 		expect(getDebuggingStatus()).toBe(true);
@@ -194,8 +201,8 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 
 	test('falha no meio do stopDebugging limpa estado e permite novo start', async () => {
 		seedRules([breakpointRule('/api/echo')]);
-		const { _testStartDebugging, _testStopDebugging } = await import('../background');
-		await _testStartDebugging(123);
+		const { startDebugging, stopDebugging } = await loadDebugLifecycle();
+		await startDebugging(123);
 		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Fetch.requestPaused', pausedParams());
 		await waitUntil(() => Object.keys(getPendingInterceptions()).includes('fetch-1'));
 
@@ -208,7 +215,7 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 			return defaultImpl(target, method, paramsOrCallback, maybeCallback);
 		});
 
-		await expect(_testStopDebugging()).rejects.toThrow('CDP failure no Fetch.disable');
+		await expect(stopDebugging()).rejects.toThrow('CDP failure no Fetch.disable');
 
 		expect(getDebuggingStatus()).toBe(false);
 		expect(getPendingInterceptions()).toEqual({});
@@ -217,14 +224,14 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 		expect(stubs.detach).toHaveBeenCalledWith({ tabId: 123 });
 
 		// Recuperação: o próximo start não fica preso no estado inconsistente.
-		await _testStartDebugging(123);
+		await startDebugging(123);
 		expect(getDebuggingStatus()).toBe(true);
 		expect(stubs.debuggerOnEvent.listenerCount()).toBe(1);
 	});
 
 	test('falha após attach no startDebugging desanexa e limpa estado parcial', async () => {
 		seedRules([breakpointRule('/api/echo')]);
-		const { _testStartDebugging } = await import('../background');
+		const { startDebugging } = await loadDebugLifecycle();
 
 		const defaultImpl = stubs.sendCommand.getMockImplementation();
 		if (!defaultImpl) throw new Error('sendCommand mock sem implementação padrão');
@@ -235,7 +242,7 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 			return defaultImpl(target, method, paramsOrCallback, maybeCallback);
 		});
 
-		await expect(_testStartDebugging(123)).rejects.toThrow('Fetch.enable falhou');
+		await expect(startDebugging(123)).rejects.toThrow('Fetch.enable falhou');
 
 		expect(stubs.attach).toHaveBeenCalledWith({ tabId: 123 }, '1.3');
 		expect(stubs.detach).toHaveBeenCalledWith({ tabId: 123 });
@@ -246,14 +253,14 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 
 	test('tabs.onRemoved da aba alvo + detach encerra sessão e marca aba como fechada', async () => {
 		seedRules([breakpointRule('/api/echo')]);
-		const { _testStartDebugging } = await import('../background');
+		const { startDebugging } = await loadDebugLifecycle();
 		sendToBackground({
 			action: 'setTargetTab',
 			tabId: 123,
 			tabUrl: 'https://example.com/target',
 			tabTitle: 'Target',
 		});
-		await _testStartDebugging(123);
+		await startDebugging(123);
 		expect(await recorder.getActiveByTab(123)).not.toBeNull();
 
 		stubs.tabsOnRemoved.emit(123, { windowId: 1, isWindowClosing: false });
@@ -273,9 +280,9 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 
 	test('Network.loadingFailed poda snapshot de requestModify que não chegou ao Response stage', async () => {
 		seedRules([requestModifyRule('/api/modify')]);
-		const { _testStartDebugging, _testPendingRequestModifiedSize } = await import('../background');
-		await _testStartDebugging(123);
-		expect(_testPendingRequestModifiedSize()).toBe(0);
+		const { startDebugging, requestStageEffects } = await loadDebugLifecycle();
+		await startDebugging(123);
+		expect(requestStageEffects.size).toBe(0);
 
 		stubs.debuggerOnEvent.emit(
 			{ tabId: 123 },
@@ -286,7 +293,7 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 				request: { url: 'https://example.com/api/modify', method: 'GET', headers: {} },
 			}),
 		);
-		await waitUntil(() => _testPendingRequestModifiedSize() === 1);
+		await waitUntil(() => requestStageEffects.size === 1);
 		expect(
 			callsFor('Fetch.continueRequest').some(
 				(call) =>
@@ -299,14 +306,14 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 			requestId: 'net-mod',
 			errorText: 'net::ERR_ABORTED',
 		});
-		expect(_testPendingRequestModifiedSize()).toBe(0);
+		expect(requestStageEffects.size).toBe(0);
 	});
 
 	test('Network.loadingFailed poda pendingInterceptions de breakpoint no Request stage', async () => {
 		seedRules([breakpointRule('/api/echo')]);
 		disableRecording();
-		const { _testStartDebugging } = await import('../background');
-		await _testStartDebugging(123);
+		const { startDebugging } = await loadDebugLifecycle();
+		await startDebugging(123);
 
 		stubs.debuggerOnEvent.emit(
 			{ tabId: 123 },
@@ -334,13 +341,13 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 			}),
 		]);
 		disableRecording();
-		const { _testStartDebugging } = await import('../background');
+		const { startDebugging } = await loadDebugLifecycle();
 		stubs.sendCommand.mockImplementation(
 			createDebuggerSendCommandMock((_target, method) =>
 				method === 'Fetch.getResponseBody' ? { body: '{"ok":true}', base64Encoded: false } : {},
 			),
 		);
-		await _testStartDebugging(123);
+		await startDebugging(123);
 
 		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Fetch.requestPaused', {
 			requestId: 'fetch-resp',
@@ -377,13 +384,13 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 			}),
 		]);
 		disableRecording();
-		const { _testStartDebugging, _testStopDebugging } = await import('../background');
+		const { startDebugging, stopDebugging } = await loadDebugLifecycle();
 		stubs.sendCommand.mockImplementation(
 			createDebuggerSendCommandMock((_target, method) =>
 				method === 'Fetch.getResponseBody' ? { body: '{"ok":true}', base64Encoded: false } : {},
 			),
 		);
-		await _testStartDebugging(123);
+		await startDebugging(123);
 
 		stubs.debuggerOnEvent.emit({ tabId: 123 }, 'Fetch.requestPaused', {
 			requestId: 'fetch-stop',
@@ -398,7 +405,7 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 
 		const sendMessageMock = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
 		sendMessageMock.mockClear();
-		await _testStopDebugging();
+		await stopDebugging();
 
 		const requestUpdated = sendMessageMock.mock.calls
 			.map(
@@ -421,8 +428,8 @@ describe('ciclo de vida da interceptação — cleanup e detach externo', () => 
 	test('Page.frameNavigated limpa pendingInterceptions do documento anterior', async () => {
 		seedRules([breakpointRule('/api/echo')]);
 		disableRecording();
-		const { _testStartDebugging } = await import('../background');
-		await _testStartDebugging(123);
+		const { startDebugging } = await loadDebugLifecycle();
+		await startDebugging(123);
 
 		stubs.debuggerOnEvent.emit(
 			{ tabId: 123 },

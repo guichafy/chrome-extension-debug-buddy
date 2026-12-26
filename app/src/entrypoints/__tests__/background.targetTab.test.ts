@@ -17,7 +17,7 @@ describe('troca da aba alvo', () => {
 		});
 		expect(bg.broadcasts.some((m) => m.action === 'targetTabSelected')).toBe(false);
 
-		await bg.background._testStopDebugging();
+		await bg.stopDebugging();
 		expect(await bg.send(selectTab(9))).toEqual({ success: true });
 	});
 

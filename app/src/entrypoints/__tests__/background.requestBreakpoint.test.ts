@@ -68,7 +68,7 @@ describe('requestModify seguido de breakpoint', () => {
 	test('encerrar a análise envia a request modificada', async () => {
 		const bg = await bootBackground({ rules: [chain()] });
 		await bg.paused(paused());
-		await bg.background._testStopDebugging();
+		await bg.stopDebugging();
 		expectModifiedRelease(bg);
 	});
 
@@ -182,7 +182,7 @@ describe('registro da request pausada antes do envio', () => {
 	test.each(['parar a análise', 'fechar o debugger'])('%s não deixa pendência', async (how) => {
 		const bg = await bootBackground({ rules: [pauseRule()] });
 		await bg.paused(paused());
-		if (how === 'parar a análise') await bg.background._testStopDebugging();
+		if (how === 'parar a análise') await bg.stopDebugging();
 		else {
 			for (const listener of bg.onDetach.listeners) {
 				listener({ tabId: bg.tabId }, 'canceled_by_user');

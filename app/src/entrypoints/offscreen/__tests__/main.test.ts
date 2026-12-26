@@ -86,6 +86,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+	window.dispatchEvent(new Event('pagehide'));
+	document.body.innerHTML = '';
 	uninstallSandboxIframe();
 	(globalThis as { chrome?: unknown }).chrome = originalChrome;
 	vi.restoreAllMocks();
@@ -140,5 +142,18 @@ describe('offscreen/main — bridge para sandbox de Transform avançado', () => 
 		if (!capturedListener) throw new Error('listener não registrado');
 		const ret = capturedListener({ target: 'offscreen', action: 'algumaOutraCoisa' }, {}, () => {});
 		expect(ret).toBe(false);
+	});
+
+	it('desmonta o iframe do sandbox no evento pagehide (closeDocument)', async () => {
+		await callOffscreen({
+			target: 'offscreen',
+			action: 'runAdvancedTransform',
+			id: 'req-dispose',
+			script: 'return 1;',
+			response: {},
+		});
+		expect(document.querySelectorAll('iframe')).toHaveLength(1);
+		window.dispatchEvent(new Event('pagehide'));
+		expect(document.querySelectorAll('iframe')).toHaveLength(0);
 	});
 });

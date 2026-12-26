@@ -27,6 +27,9 @@
  *    lazy-load the locale catalogs — and react-i18next would drag React into
  *    the worker. We walk the static import graph of background.js and check
  *    every content script bundle for an i18next-core-only string.
+ * 11. No `_test*` test-only helpers leak into the background entrypoint source
+ *    (`src/entrypoints/background.ts`) or into the built `dist/background.js`
+ *    bundle graph.
  *
  * Exits 0 on success, 1 on any failure. Prints a checklist-style report.
  *
@@ -255,6 +258,63 @@ for (const entry of workerAndContentEntries) {
 }
 if (i18nLeaks === 0) {
 	ok(`i18next runtime absent from service worker and content scripts (${workerAndContentEntries.length} entry point(s) walked)`);
+}
+
+// 11. No `_test*` helpers in background entrypoint source or built service worker bundle
+const TEST_EXPORT_DECL_RE = /\bexport\s+(?:const|let|var|async\s+function|function|class)\s+(_test\w*)\b/g;
+const TEST_EXPORT_LIST_RE = /\bexport\s*\{([^}]*)\}/g;
+const TEST_SYMBOL_RE = /\b(_test[A-Z]\w*)\b/g;
+
+function findTestExportsInCode(code) {
+	const found = new Set();
+	for (const match of code.matchAll(TEST_EXPORT_DECL_RE)) {
+		found.add(match[1]);
+	}
+	for (const match of code.matchAll(TEST_EXPORT_LIST_RE)) {
+		for (const item of match[1].split(',')) {
+			const trimmed = item.trim();
+			if (!trimmed) continue;
+			const parts = trimmed.split(/\s+as\s+/);
+			const exportedName = (parts[parts.length - 1] ?? '').trim();
+			if (exportedName.startsWith('_test')) found.add(exportedName);
+		}
+	}
+	return [...found];
+}
+
+let testHelperLeaks = 0;
+if (typeof manifest.background?.service_worker === 'string') {
+	for (const file of reachableFiles(manifest.background.service_worker)) {
+		const code = readFileSync(file, 'utf8');
+		const leaked = new Set(findTestExportsInCode(code));
+		for (const match of code.matchAll(TEST_SYMBOL_RE)) {
+			leaked.add(match[1]);
+		}
+		if (leaked.size > 0) {
+			fail(
+				`test-only helper(s) leaked into production bundle ${file.slice(distDir.length + 1)}: ${[...leaked].join(', ')}`,
+			);
+			testHelperLeaks += 1;
+		}
+	}
+}
+
+const bgSourcePath = resolve(appDir, 'src/entrypoints/background.ts');
+if (!existsSync(bgSourcePath)) {
+	fail(`background entrypoint source missing: ${bgSourcePath}`);
+	testHelperLeaks += 1;
+} else {
+	const sourceLeaked = findTestExportsInCode(readFileSync(bgSourcePath, 'utf8'));
+	if (sourceLeaked.length > 0) {
+		fail(
+			`test-only export(s) found in src/entrypoints/background.ts: ${sourceLeaked.join(', ')} — extract to sibling module instead`,
+		);
+		testHelperLeaks += 1;
+	}
+}
+
+if (testHelperLeaks === 0) {
+	ok('no _test* helpers exported in background entrypoint or leaked into dist/background.js');
 }
 
 // Summary

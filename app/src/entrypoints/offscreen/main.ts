@@ -36,6 +36,12 @@ interface OffscreenReply {
 const DEFAULT_TIMEOUT_MS = 5000;
 const sandbox = new SandboxHost(chrome.runtime.getURL('sandbox.html'));
 
+// Garante desmontagem explícita do iframe sandbox quando o service worker
+// encerra o offscreen document via `chrome.offscreen.closeDocument()`.
+window.addEventListener('pagehide', () => {
+	sandbox.dispose();
+});
+
 function describeFailure(failure: SandboxFailure, timeoutMs: number): string {
 	switch (failure.reason) {
 		case 'script':
