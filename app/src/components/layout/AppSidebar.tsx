@@ -32,9 +32,15 @@ export function AppSidebar({ ...props }: AppSidebarProps) {
 				<SidebarMenu>
 					<SidebarMenuItem>
 						<SidebarMenuButton asChild className="data-[slot=sidebar-menu-button]:!p-1.5">
-							<NavLink to="/">
-								<img src="/images/icon_32px.png" alt={t('sidebar.logoAlt')} className="h-5 w-5" />
-								<span className="text-sm font-semibold">Debug Buddy</span>
+							<NavLink to="/" className="gap-2.5">
+								<img
+									src="/images/logo-mark.svg"
+									alt={t('sidebar.logoAlt')}
+									className="h-5 w-5 shrink-0"
+								/>
+								<span className="text-[13.5px] font-semibold tracking-[-0.02em] text-foreground">
+									Debug Buddy
+								</span>
 							</NavLink>
 						</SidebarMenuButton>
 					</SidebarMenuItem>

@@ -4,17 +4,110 @@
 		<meta charset="utf-8" />
 		<title>Acme Store</title>
 		<style>
-			body { font-family: system-ui, sans-serif; margin: 2rem; color: #1f2937; }
-			h1 { margin-bottom: 0.25rem; }
-			ul { padding-left: 1.25rem; }
-			#log { font-size: 0.85rem; color: #6b7280; }
+			* { box-sizing: border-box; margin: 0; padding: 0; }
+			body {
+				font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+				background: #f4f6f9;
+				color: #0f172a;
+				padding: 32px;
+			}
+			.shell {
+				max-width: 960px;
+				margin: 0 auto;
+				display: flex;
+				flex-direction: column;
+				gap: 20px;
+			}
+			header {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				background: #ffffff;
+				border: 1px solid #e2e8f0;
+				border-radius: 12px;
+				padding: 18px 24px;
+			}
+			.brand { display: flex; align-items: center; gap: 12px; }
+			.badge {
+				width: 32px;
+				height: 32px;
+				border-radius: 8px;
+				background: #172230;
+				color: #8cbcff;
+				display: grid;
+				place-items: center;
+				font-weight: 700;
+				font-size: 14px;
+			}
+			h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+			.subtitle { font-size: 13px; color: #64748b; }
+			.pill {
+				font-size: 12px;
+				font-weight: 600;
+				padding: 6px 12px;
+				border-radius: 999px;
+				background: #eff6ff;
+				color: #1d4ed8;
+				border: 1px solid #bfdbfe;
+			}
+			.grid {
+				display: grid;
+				grid-template-columns: repeat(3, 1fr);
+				gap: 16px;
+				list-style: none;
+			}
+			.grid li {
+				background: #ffffff;
+				border: 1px solid #e2e8f0;
+				border-radius: 12px;
+				padding: 18px;
+				display: flex;
+				flex-direction: column;
+				gap: 8px;
+			}
+			.prod-name { font-size: 15px; font-weight: 600; color: #0f172a; }
+			.prod-price { font-size: 20px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+			.prod-meta { font-size: 12px; color: #64748b; }
+			.log-card {
+				background: #ffffff;
+				border: 1px solid #e2e8f0;
+				border-radius: 12px;
+				padding: 16px 20px;
+			}
+			.log-title {
+				font-size: 11px;
+				font-weight: 700;
+				text-transform: uppercase;
+				letter-spacing: 0.06em;
+				color: #64748b;
+				margin-bottom: 8px;
+			}
+			#log {
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				font-size: 12px;
+				line-height: 1.6;
+				color: #334155;
+			}
 		</style>
 	</head>
 	<body>
-		<h1>Acme Store</h1>
-		<p>Página fictícia usada para gerar as screenshots do README.</p>
-		<ul id="products"></ul>
-		<p id="log"></p>
+		<div class="shell">
+			<header>
+				<div class="brand">
+					<div class="badge">AS</div>
+					<div>
+						<h1>Acme Store</h1>
+						<div class="subtitle">Developer Hardware Catalog &amp; Checkout Demo</div>
+					</div>
+				</div>
+				<div class="pill">Staging · localhost:3200</div>
+			</header>
+			<ul id="products" class="grid"></ul>
+			<div class="log-card">
+				<div class="log-title">API Activity</div>
+				<p id="log"></p>
+			</div>
+		</div>
 		<script>
 			const log = (msg) => {
 				document.getElementById('log').textContent += `${msg} · `;
@@ -37,7 +130,10 @@
 				if (products?.ok) {
 					const data = await products.json();
 					document.getElementById('products').innerHTML = data.products
-						.map((p) => `<li>${p.name} — $${p.price}</li>`)
+						.map(
+							(p) =>
+								`<li><div class="prod-name">${p.name}</div><div class="prod-price">$${p.price}</div><div class="prod-meta">SKU #${p.id} · Stock: ${p.stock}</div></li>`,
+						)
 						.join('');
 				}
 				await call('/api/profile');
