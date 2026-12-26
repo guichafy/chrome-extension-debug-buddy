@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge';
+import { formatConsoleArg } from '@/lib/session/consoleArgs';
 import type { SessionEvent } from '@/lib/session/types';
 import { cn } from '@/lib/utils';
 
@@ -136,7 +137,7 @@ function EventContent({ event }: { event: SessionEvent }) {
 				</div>
 			);
 		case 'console': {
-			const text = event.args.map((a) => a.description).join(' ');
+			const text = event.args.map(formatConsoleArg).join(' ');
 			return (
 				<div className="flex items-baseline gap-2">
 					<span className="text-foreground">{text}</span>

@@ -1,4 +1,5 @@
 import type { ConsoleArgPreview, RedactionConfig } from '../types';
+import { REDACTION_PLACEHOLDER } from './defaults';
 import { redactText } from './textRedactor';
 
 /**
@@ -11,6 +12,13 @@ export function redactConsoleArgs(
 ): ConsoleArgPreview[] {
 	if (!config.enabled || !config.consoleEnabled) return args;
 	const sweep = (s: string): string => redactText(s, config.consoleRegex);
+	// Os padrões de segredo dependem do nome (`token: …`), que no preview fica
+	// separado do valor.
+	const sweepProperty = (name: string, value: string): string => {
+		const prefix = `${name}: `;
+		const swept = sweep(prefix + value);
+		return swept.startsWith(prefix) ? swept.slice(prefix.length) : REDACTION_PLACEHOLDER;
+	};
 
 	return args.map((arg) => ({
 		...arg,
@@ -20,7 +28,7 @@ export function redactConsoleArgs(
 					...arg.preview,
 					properties: arg.preview.properties.map((p) => ({
 						...p,
-						value: p.value === undefined ? undefined : sweep(p.value),
+						value: p.value === undefined ? undefined : sweepProperty(p.name, p.value),
 					})),
 				}
 			: undefined,

@@ -11,6 +11,7 @@ import { base64ToArrayBuffer } from '@/lib/session/binaryTransport';
 import { parseDbsession } from '@/lib/session/importer';
 import { getRecordingDisabled, setRecordingDisabled } from '@/lib/session/recordingPreference';
 import { applyBodyPolicy } from '@/lib/session/sessionNetworkAdapter';
+import { describeException, toArgPreview } from '@/lib/session/consoleArgs';
 import { sessionStore } from '@/lib/session/storage';
 import { purgeOldSessions } from '@/lib/session/privacy/autoPurge';
 import { redactBody } from '@/lib/session/privacy/bodyRedactor';
@@ -20,7 +21,6 @@ import { redactHeaders } from '@/lib/session/privacy/headerRedactor';
 import { truncatePath } from '@/lib/session/privacy/pathTruncator';
 import { shouldIgnoreUrl } from '@/lib/session/privacy/urlGate';
 import type {
-	ConsoleArgPreview,
 	ConsoleLevel,
 	ConsoleStackFrame,
 	EnvironmentFingerprint,
@@ -220,24 +220,6 @@ function mapConsoleApiType(type: Protocol.Runtime.ConsoleAPICalledEvent['type'])
 	return map[type] ?? 'log';
 }
 
-function toArgPreview(obj: Protocol.Runtime.RemoteObject): ConsoleArgPreview {
-	const out: ConsoleArgPreview = {
-		type: (obj.type ?? 'string') as ConsoleArgPreview['type'],
-		description: obj.description ?? String(obj.value ?? ''),
-	};
-	if (obj.preview) {
-		out.preview = {
-			properties: obj.preview.properties.map((p) => ({
-				name: p.name,
-				type: p.type,
-				value: p.value,
-			})),
-			overflow: obj.preview.overflow ?? false,
-		};
-	}
-	return out;
-}
-
 function toStackFrames(
 	stack?: Protocol.Runtime.StackTrace,
 ): { frames: ConsoleStackFrame[] } | undefined {
@@ -303,20 +285,27 @@ async function handleConsoleAPI(
 	}
 }
 
+function redactExceptionMessage(message: string, cfg: RedactionConfig | null): string {
+	if (!cfg?.enabled) return message;
+	const [redacted] = redactConsoleArgs(
+		[{ type: 'string', description: redactBody(message, cfg) }],
+		cfg,
+	);
+	return redacted.description;
+}
+
 async function handleExceptionThrown(
 	session: Session,
 	params: Protocol.Runtime.ExceptionThrownEvent,
 ): Promise<void> {
 	const det = params.exceptionDetails;
-	const rawMessage = det.exception?.description ?? det.text ?? 'Exception';
+	const rawMessage = describeException(det);
 	// Phase 6: aplica bodyRedactor na mensagem da exception. Mensagens de erro
 	// frequentemente carregam payload sensível ("Error: invalid token eyJ...",
 	// "SQLException: SELECT ... password='abc'"). Sem isso, a redaction de
 	// network/console deixaria um vazamento via stack-trace error events.
-	const message =
-		livePrivacyConfig && livePrivacyConfig.enabled
-			? redactBody(rawMessage, livePrivacyConfig)
-			: rawMessage;
+	// `throw` de um objeto traz `chave: valor` como no console, daí o segundo passo.
+	const message = redactExceptionMessage(rawMessage, livePrivacyConfig);
 	const event: SessionEvent = {
 		type: 'error',
 		timestamp: params.timestamp,
