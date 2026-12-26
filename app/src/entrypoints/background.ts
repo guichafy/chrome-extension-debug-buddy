@@ -1204,7 +1204,7 @@ function clearPendingRequestsOnNavigation(): void {
 // Tira da fila uma pendência que o Chrome já descartou (página cancelou a
 // request, navegou ou fechou o frame) e registra que ela nunca foi liberada.
 function dropDeadPending(requestId: string): void {
-	closePendingWithError(requestId, 'encerrada pela página antes de ser liberada');
+	closePendingWithError(requestId, ENDED_BY_PAGE);
 }
 
 // Encerra uma pendência que não terá resposta. No Request stage este é o fim da
@@ -1236,6 +1236,12 @@ function pendingUpdatesOnStop(requestId: string): Partial<InterceptedResponse> {
 	};
 }
 
+const ENDED_BY_PAGE = 'encerrada pela página antes de ser liberada';
+
+function isInterceptionGoneError(error: unknown): boolean {
+	return getErrorMessage(error).includes('Invalid InterceptionId');
+}
+
 const INTERCEPTION_GONE = {
 	success: false,
 	errorCode: 'interception_gone' satisfies InterceptionErrorCode,
@@ -1261,7 +1267,7 @@ async function runPendingCommand(
 		await command();
 		return null;
 	} catch (error) {
-		if (!getErrorMessage(error).includes('Invalid InterceptionId')) throw error;
+		if (!isInterceptionGoneError(error)) throw error;
 		dropDeadPending(requestId);
 		return INTERCEPTION_GONE;
 	} finally {
@@ -2991,6 +2997,23 @@ function describeChainFailure(error: unknown): string {
 	return `Falha ao aplicar regra: ${message}`;
 }
 
+// Aborta a request cuja chain falhou e devolve o motivo para o histórico. A
+// página encerrar a request ou a análise parar durante um atraso não é defeito
+// da regra — e aí não há mais o que abortar.
+async function abortFailedChain(requestId: string, error: unknown): Promise<string> {
+	if (isInterceptionGoneError(error)) return ENDED_BY_PAGE;
+	if (isDebuggerDetachedError(error)) return 'análise encerrada antes de a regra terminar';
+	const captureError = describeChainFailure(error);
+	console.error(captureError, error);
+	try {
+		await sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Failed' });
+	} catch (failError) {
+		console.error(`Erro ao abortar ${requestId} após falha de regra:`, failError);
+		return `${captureError}; falha ao sinalizar erro para o navegador: ${getErrorMessage(failError)}`;
+	}
+	return captureError;
+}
+
 // Helper: builda InterceptedResponse pra terminais do Request stage (mock e
 // block) — ambos curto-circuitam a rede, então persistimos aqui (Response
 // stage nunca vai ver o requestId).
@@ -3149,13 +3172,39 @@ async function handleRequestPaused(params: any): Promise<void> {
 		const breakpoints: QueuedInterception[] = [];
 		const pipelineCtx = createPipelineContext((entry) => breakpoints.push(entry));
 		const startedAt = Date.now();
-		const result = await executeChain(
-			plan,
-			requestId,
-			'request',
-			{ request: initialRequestSnapshot },
-			pipelineCtx,
-		);
+		let result: ChainResult;
+		try {
+			result = await executeChain(
+				plan,
+				requestId,
+				'request',
+				{ request: initialRequestSnapshot },
+				pipelineCtx,
+			);
+		} catch (error) {
+			const captureError = await abortFailedChain(requestId, error);
+			timingTracker.discardByNetworkId(networkId);
+			await recordCapture(requestId, {
+				url,
+				method,
+				// 0 = a request não chegou à rede, mesma convenção das bloqueadas.
+				status: 0,
+				statusText: '',
+				headers: {},
+				type: resourceType,
+				timestamp: startedAt,
+				request: {
+					headers: requestHeaders,
+					...(postData !== undefined ? { postData } : {}),
+				},
+				response: { headers: {} },
+				appliedTypes: toHistoryAppliedTypes(
+					error instanceof ChainActionError ? error.appliedTypes : [],
+				),
+				captureError,
+			});
+			return;
+		}
 
 		// Persistência por tipo de terminal:
 		// - mock/block: curto-circuitaram a rede; Response stage nunca verá esta
@@ -3190,15 +3239,8 @@ async function handleRequestPaused(params: any): Promise<void> {
 				startedAt,
 				requestModified,
 			);
-			Object.assign(persisted, effects);
-			applyPrivacyToInterceptedResponse(persisted);
-			await persistRequest(requestId, persisted);
 			timingTracker.discardByNetworkId(networkId);
-			if (attachedTabId !== null) {
-				emitNetworkEventForSession(attachedTabId, requestId, persisted).catch((err) => {
-					console.warn('[session] emitNetworkEventForSession (request-mock) falhou:', err);
-				});
-			}
+			await recordCapture(requestId, { ...persisted, ...effects });
 		} else if (result.terminated && result.terminalKind === 'block') {
 			const blockAction = plan.find((p) => p.action.type === 'block')?.action;
 			const errorReason =
@@ -3208,15 +3250,8 @@ async function handleRequestPaused(params: any): Promise<void> {
 				errorReason,
 				requestModified,
 			);
-			Object.assign(persisted, effects);
-			applyPrivacyToInterceptedResponse(persisted);
-			await persistRequest(requestId, persisted);
 			timingTracker.discardByNetworkId(networkId);
-			if (attachedTabId !== null) {
-				emitNetworkEventForSession(attachedTabId, requestId, persisted).catch((err) => {
-					console.warn('[session] emitNetworkEventForSession (request-block) falhou:', err);
-				});
-			}
+			await recordCapture(requestId, { ...persisted, ...effects });
 		} else if (!result.terminated && !result.cdpReleased) {
 			// Estado inválido do pipeline: chain casou (plan.length > 0) mas
 			// executeChain retornou sem terminal nem release de CDP — não é o
@@ -3552,14 +3587,7 @@ async function runResponseChain(plan: PlannedAction[], input: ResponseChainInput
 			createPipelineContext((entry) => breakpoints.push(entry)),
 		);
 	} catch (error) {
-		let captureError = describeChainFailure(error);
-		console.error(captureError, error);
-		try {
-			await sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Failed' });
-		} catch (failError) {
-			console.error(`Erro ao abortar ${requestId} após falha de regra:`, failError);
-			captureError += `; falha ao sinalizar erro para o navegador: ${getErrorMessage(failError)}`;
-		}
+		const captureError = await abortFailedChain(requestId, error);
 		await recordCapture(requestId, {
 			...baseRecord,
 			...withRequestEffects(error instanceof ChainActionError ? error.appliedTypes : []),
