@@ -36,7 +36,7 @@ jobs:
       - name: Use Node.js 26
         uses: actions/setup-node@v7
         with:
-          node-version: '^26.13.0' # mínimo exigido pelo semantic-release 26
+          node-version: '^26.13.0' # mínimo exigido pelo @semantic-release/core
           cache: 'npm'
           cache-dependency-path: app/package-lock.json
       - name: Install dependencies
@@ -44,4 +44,4 @@ jobs:
       - name: Run semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx semantic-release
+        run: npm run release
