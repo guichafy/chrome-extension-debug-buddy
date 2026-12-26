@@ -93,7 +93,14 @@ function describeRedaction(request: InterceptedResponse): string | undefined {
 	return notices.length > 0 ? notices.join(' ') : undefined;
 }
 
+// Request pausada antes do envio: ainda não há resposta para copiar.
+function hasNoResponse(request: InterceptedResponse): boolean {
+	return request.status === 0;
+}
+
 function buildMockAction(request: InterceptedResponse): MockAction {
+	// 200 é só o ponto de partida do editor; `notice` avisa que nada foi capturado.
+	if (hasNoResponse(request)) return { type: 'mock', enabled: true, status: 200, headers: {} };
 	const responseHeaders = Object.fromEntries(
 		Object.entries(getResponseHeaders(request)).filter(([, value]) => !isRedacted(value)),
 	);
@@ -227,6 +234,8 @@ export function buildRuleDraftFromRequest(
 		actions: [action],
 	};
 
-	const notice = options.type === 'mock' ? describeRedaction(request) : undefined;
+	const describeMockSource = () =>
+		hasNoResponse(request) ? i18n.t('rules:quickMock.noResponseYet') : describeRedaction(request);
+	const notice = options.type === 'mock' ? describeMockSource() : undefined;
 	return { ok: true, draft, ...(notice ? { notice } : {}) };
 }

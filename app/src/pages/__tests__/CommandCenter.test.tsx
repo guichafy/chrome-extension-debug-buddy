@@ -50,6 +50,7 @@ function pendingInterception(overrides: Partial<PendingInterception> = {}): Pend
 // alterar `pendingResponses` por teste sem reescrever o módulo inteiro.
 const interceptionStubs = vi.hoisted(() => ({
 	pendingInterceptions: {} as Record<string, unknown>,
+	allRequests: undefined as Record<string, unknown> | undefined,
 	filteredRequests: {} as Record<string, unknown>,
 	approveInterception: vi.fn(),
 	approveInterceptionWithEdit: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock('@/hooks/useAllRequests', () => ({
 	useAllRequests: () => {
 		const [filters, setFilters] = React.useState<Filter[]>([]);
 		return {
+			allRequests: interceptionStubs.allRequests ?? interceptionStubs.filteredRequests,
 			filteredRequests: interceptionStubs.filteredRequests,
 			filters,
 			setFilters,
@@ -242,6 +244,7 @@ beforeEach(() => {
 	vi.mocked(chrome.runtime.sendMessage).mockResolvedValue(undefined as any);
 	vi.mocked(chrome.storage.local.get).mockResolvedValue({ rules: [] } as any);
 	interceptionStubs.pendingInterceptions = {};
+	interceptionStubs.allRequests = undefined;
 	interceptionStubs.filteredRequests = {};
 	interceptionStubs.approveInterception.mockResolvedValue({ success: true });
 	interceptionStubs.approveInterceptionWithEdit.mockResolvedValue({ success: true });
@@ -316,6 +319,16 @@ describe('CommandCenter — hidratação de ?edit / ?createRule', () => {
 
 	test('?createRule=<id>&type=mock presente no mount abre o RuleEditor', async () => {
 		interceptionStubs.filteredRequests = {
+			'r-mock-1': interceptedResponse({ url: 'https://api.example.com/mock-target' }),
+		};
+		renderAt('/command-center?createRule=r-mock-1&type=mock');
+
+		await waitFor(() => {
+			expect(screen.getByTestId('rule-editor')).toBeInTheDocument();
+		});
+	});
+	test('?createRule de uma request escondida pelo filtro também abre o RuleEditor', async () => {
+		interceptionStubs.allRequests = {
 			'r-mock-1': interceptedResponse({ url: 'https://api.example.com/mock-target' }),
 		};
 		renderAt('/command-center?createRule=r-mock-1&type=mock');

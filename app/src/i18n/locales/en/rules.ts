@@ -124,6 +124,8 @@ const rules: Translation<typeof source> = {
 			'The value of header "{{name}}" was hidden by the privacy settings and cannot be a condition.',
 		redactedBody:
 			'The captured body has values hidden by the privacy settings: replace each {{placeholder}} before using the mock.',
+		noResponseYet:
+			'This request has no response yet: set the status, headers and body of the mock.',
 		redactedHeaders: 'Headers left out because their value was hidden: {{names}}.',
 	},
 	importValidation: {

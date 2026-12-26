@@ -156,6 +156,7 @@ interface RequestStageEffects {
 	appliedTypes: AppliedType[];
 	requestModified?: RequestModificationSnapshot;
 	delayMs?: number;
+	editedAtRuntime?: true;
 }
 const requestStageEffects: Map<string, RequestStageEffects> = new Map();
 // Cap defensivo: se uma request alterada no Request stage nunca chegar ao
@@ -1215,15 +1216,36 @@ function clearPendingRequestsOnNavigation(): void {
 // Tira da fila uma pendência que o Chrome já descartou (página cancelou a
 // request, navegou ou fechou o frame) e registra que ela nunca foi liberada.
 function dropDeadPending(requestId: string): void {
+	closePendingWithError(requestId, 'encerrada pela página antes de ser liberada');
+}
+
+// Encerra uma pendência que não terá resposta. No Request stage este é o fim da
+// request: como não haverá Response stage, o evento da sessão sai daqui.
+function closePendingWithError(requestId: string, captureError: string): void {
+	const stage = pendingInterceptions.get(requestId)?.stage;
 	pendingInterceptions.delete(requestId);
 	delete pendingResponses[requestId];
 	requestStageEffects.delete(requestId);
-	void patchRequest(requestId, {
-		isWaiting: false,
-		captureError: 'encerrada pela página antes de ser liberada',
-	}).catch((err) => {
+	void patchRequest(requestId, { isWaiting: false, captureError }).catch((err) => {
 		console.warn(`[interception] falha ao limpar pending ${requestId}:`, err);
 	});
+	const record = allRequests[requestId];
+	if (stage === 'request' && record && attachedTabId !== null) {
+		emitNetworkEventForSession(attachedTabId, requestId, record).catch((err) => {
+			console.warn(`[session] evento de ${requestId} encerrada na pausa falhou:`, err);
+		});
+	}
+}
+
+// Fim da análise com a request ainda pausada: ela segue viagem, mas a resposta
+// de quem parou antes do envio não será mais vista.
+function pendingUpdatesOnStop(requestId: string): Partial<InterceptedResponse> {
+	return {
+		isWaiting: false,
+		...(pendingInterceptions.get(requestId)?.stage === 'request'
+			? { bodyUnavailableReason: 'Análise encerrada antes da chegada da resposta.' }
+			: {}),
+	};
 }
 
 const INTERCEPTION_GONE = {
@@ -1669,33 +1691,31 @@ const handleApproveInterceptionWithEdit: ActionHandler = (message, sender, sendR
 
 		if (entry.stage === 'request') {
 			const paused = pausedRequestOf(entry);
-			const params = buildRequestContinueParams(requestId, entry.original.request, {
+			const edited: RequestSnapshot = {
 				url: edit.url ?? paused.url,
 				method: edit.method ?? paused.method,
 				headers: edit.headers ?? paused.headers,
 				postData: edit.postData ?? paused.postData,
-			});
+			};
+			const params = buildRequestContinueParams(requestId, entry.original.request, edited);
 			const gone = await runPendingCommand(requestId, () =>
 				sendDebuggerCommand('Fetch.continueRequest', params),
 			);
 			if (gone) return gone;
-			const updates: Partial<InterceptedResponse> = { isWaiting: false, editedAtRuntime: true };
-			if (edit.url !== undefined && edit.url !== entry.url) updates.url = edit.url;
-			if (edit.method !== undefined) updates.method = edit.method;
-			if (edit.headers !== undefined) {
-				updates.request = {
-					headers: edit.headers,
-					...(edit.postData !== undefined ? { postData: edit.postData } : {}),
-				};
-			} else if (edit.postData !== undefined) {
-				updates.request = {
-					headers: entry.request.headers,
-					postData: edit.postData,
-				};
-			}
+			// O diff da edição vai com os efeitos da chain: o Response stage o grava já
+			// redigido. `request.*` continua sendo o que a página enviou.
+			const { requestModified: _beforeEdit, ...effects } = requestStageEffects.get(requestId) ?? {
+				appliedTypes: ['breakpoint'],
+			};
+			const requestModified = diffRequestSnapshots(entry.original.request, edited);
+			requestStageEffects.set(requestId, {
+				...effects,
+				...(requestModified ? { requestModified } : {}),
+				editedAtRuntime: true,
+			});
 			pendingInterceptions.delete(requestId);
 			delete pendingResponses[requestId];
-			patchRequest(requestId, updates);
+			patchRequest(requestId, { isWaiting: false, editedAtRuntime: true });
 			return { success: true };
 		}
 
@@ -1749,12 +1769,7 @@ const handleCancelInterception: ActionHandler = (message, sender, sendResponse) 
 			sendDebuggerCommand('Fetch.failRequest', { requestId, errorReason: 'Aborted' }),
 		);
 		if (gone) return gone;
-		pendingInterceptions.delete(requestId);
-		delete pendingResponses[requestId];
-		patchRequest(requestId, {
-			isWaiting: false,
-			captureError: 'cancelado pelo usuário (failRequest: Aborted)',
-		});
+		closePendingWithError(requestId, 'cancelado pelo usuário (failRequest: Aborted)');
 		return { success: true };
 	})(message, sender, sendResponse);
 };
@@ -2779,7 +2794,7 @@ async function stopDebugging(): Promise<boolean> {
 			// A UI precisa parar de mostrar a request como pendente antes de
 			// `cleanupLocalSessionState` zerar `allRequests`.
 			try {
-				await patchRequest(requestId, { isWaiting: false });
+				await patchRequest(requestId, pendingUpdatesOnStop(requestId));
 			} catch (patchError) {
 				console.warn(
 					`[interception] falha ao marcar ${requestId} como não pendente no stop:`,
@@ -3173,8 +3188,8 @@ async function handleRequestPaused(params: any): Promise<void> {
 		// Persistência por tipo de terminal:
 		// - mock/block: curto-circuitaram a rede; Response stage nunca verá esta
 		//   request, então gravamos aqui.
-		// - breakpoint: pendingInterceptions já populado pelo applier; UI resolve
-		//   via approve. Não persistimos snapshot final aqui (Phase 5 o fará).
+		// - breakpoint: gravado como pendente (sem status) para aparecer na
+		//   timeline; o Response stage substitui o registro com a resposta.
 		// - sem terminal mas cdpReleased: requestModify/requestDelay continuaram a
 		//   request — Response stage vai capturar e persistir normalmente.
 		// - sem terminal sem cdpReleased (chain só com modifiers que não emitiram
@@ -3189,7 +3204,6 @@ async function handleRequestPaused(params: any): Promise<void> {
 			...(requestModified ? { requestModified } : {}),
 			...(delayMs !== undefined ? { delayMs } : {}),
 		};
-		for (const entry of breakpoints) publishPendingInterception(entry);
 
 		if (result.terminated && result.terminalKind === 'mock' && result.responseSnapshot) {
 			const persisted = buildRequestMockResponse(
@@ -3258,6 +3272,31 @@ async function handleRequestPaused(params: any): Promise<void> {
 			// localize e pode estes efeitos (e a pendência do breakpoint) se a
 			// request morrer antes da resposta.
 			timingTracker.linkFetchId(networkId, requestId);
+			if (breakpoints.length === 0) return;
+
+			// Só o histórico: o evento da sessão sai no desfecho da request, senão
+			// ela apareceria duas vezes no replay.
+			const persisted = persistRequest(requestId, {
+				url,
+				method,
+				// 0 = ainda sem resposta HTTP, mesma convenção das bloqueadas.
+				status: 0,
+				statusText: '',
+				headers: {},
+				type: resourceType,
+				timestamp: startedAt,
+				request: {
+					headers: requestHeaders,
+					...(postData !== undefined ? { postData } : {}),
+				},
+				response: { headers: {} },
+				isWaiting: true,
+				...effects,
+			});
+			// `persistRequest` já avisou a UI de forma síncrona: publicar sem esperar o
+			// IndexedDB evita uma janela em que a request morta voltaria para a fila.
+			for (const entry of breakpoints) publishPendingInterception(entry);
+			await persisted;
 		}
 		return;
 	}
@@ -3698,6 +3737,12 @@ chrome.debugger.onDetach.addListener((debuggeeId: chrome.debugger.Debuggee, reas
 	// passa pelo stopDebugging: precisamos encerrar a gravação e limpar o
 	// estado local aqui para não deixar sessão zumbi/Maps órfãos.
 	const cleanup = (async () => {
+		for (const requestId of new Set([
+			...Object.keys(pendingResponses),
+			...pendingInterceptions.keys(),
+		])) {
+			await patchRequest(requestId, pendingUpdatesOnStop(requestId));
+		}
 		try {
 			await stopRecordingForTab(tabId);
 		} catch (err) {

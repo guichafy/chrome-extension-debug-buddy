@@ -123,6 +123,8 @@ const rules = {
 			'O valor do header "{{name}}" foi ocultado pela privacidade e não serve como condição.',
 		redactedBody:
 			'O corpo capturado tem valores ocultados pela privacidade: troque cada {{placeholder}} por um valor antes de usar o mock.',
+		noResponseYet:
+			'Esta request ainda não teve resposta: defina o status, os headers e o corpo do mock.',
 		redactedHeaders: 'Headers deixados de fora porque o valor foi ocultado: {{names}}.',
 	},
 	importValidation: {

@@ -16,6 +16,7 @@ export interface AppOutletContext {
 	clear: () => void;
 
 	// Histórico (substitui as chamadas que CommandCenter fazia direto a useAllRequests)
+	allRequests: Record<string, InterceptedResponse>;
 	filteredRequests: Record<string, InterceptedResponse>;
 	filters: Filter[];
 	setFilters: (filters: Filter[]) => void;

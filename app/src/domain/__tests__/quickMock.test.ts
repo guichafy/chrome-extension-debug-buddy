@@ -258,3 +258,28 @@ describe('buildRuleDraftFromRequest — conteúdo ocultado pela privacidade', ()
 		expect(result).toMatchObject({ ok: false, error: { code: 'header_value_redacted' } });
 	});
 });
+
+describe('buildRuleDraftFromRequest — request pausada antes do envio', () => {
+	test('gera um mock editável e avisa que não há resposta capturada', () => {
+		const result = buildRuleDraftFromRequest(
+			baseRequest({
+				status: 0,
+				statusText: '',
+				headers: {},
+				body: undefined,
+				mimeType: undefined,
+				isWaiting: true,
+				response: { headers: {} },
+			}),
+			baseOptions(),
+		);
+		if (!result.ok) throw new Error('esperava ok');
+		expect(result.draft.actions[0]).toEqual({
+			type: 'mock',
+			enabled: true,
+			status: 200,
+			headers: {},
+		});
+		expect(result.notice).toMatch(/ainda não teve resposta/);
+	});
+});
