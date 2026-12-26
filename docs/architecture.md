@@ -35,7 +35,7 @@ Each `Fetch.requestPaused` event routes by the presence of `responseStatusCode`.
    - `requestDelay` — waits `timeMs`.
    - `block` (terminal) — calls `Fetch.failRequest`.
    - `mock` (terminal) — calls `Fetch.fulfillRequest` without hitting the network.
-   - `breakpoint` (terminal) — enqueues in `pendingInterceptions` (UI opens `EditRequestSheet`).
+   - `breakpoint` (terminal) — persists the request with `status: 0` and `isWaiting: true`, then enqueues in `pendingInterceptions` (UI opens `EditRequestSheet`).
 3. `diffRequestSnapshots(...)` records `RequestModificationSnapshot`. Terminal actions attach it directly; chains that continue to the network store it in `requestStageEffects` to merge when the Response stage arrives.
 4. Non-terminal paths finish with `Fetch.continueRequest`.
 
@@ -53,6 +53,8 @@ Each `Fetch.requestPaused` event routes by the presence of `responseStatusCode`.
 6. A failing action aborts the request (`Fetch.failRequest`) and is recorded in `captureError`.
 
 Each queue entry (`QueuedInterception`) also carries `original`, the state Chrome holds. Every release path (approve, edit, disabled rule, `stopDebugging()`) goes through `cdpRelease.ts`, which diffs against it so changes made before a breakpoint are not lost.
+
+An entry whose request the browser already ended (page abort or navigation) is dropped from the queue and the reason goes to `captureError`. A command on such an entry returns `errorCode: 'interception_gone'`.
 
 `stopDebugging()` releases all pending entries in `pendingInterceptions` before calling `chrome.debugger.detach`.
 
@@ -87,6 +89,8 @@ Valid `Action.type` values: `'requestModify' | 'responseModify' | 'requestDelay'
 - **In-memory (background)**: `pendingInterceptions`, `allRequests` (cache), `isDebugging`, `attachedTabId`, `requestStageEffects`.
 - **IndexedDB (`debugger-extension-db`)**: Shared database opened concurrently by background and UI (`app/src/lib/indexedDB.ts` and `app/src/lib/session/storage.ts`).
   - Background is the **sole writer** for requests (`persistRequest`, `patchRequest`) and session recordings.
+  - A session stores in `captureRedaction` the redaction settings that applied at the start of the recording and each change made during it. Redaction runs at capture time, so later settings do not change a stored session.
+  - The UI reads a session directly from IndexedDB to generate its `.dbsession` export, which avoids the extension message size limit. Import still goes through a message to the background.
   - `useAllRequests` is a **pure reader**: loads from IndexedDB on mount, applies `newRequest` / `requestUpdated` broadcasts (batched in 50ms windows), and resyncs periodically.
 
 ## 5. Messaging Contract
